@@ -30,7 +30,7 @@ async function otpFor(email) {
 async function phone(browser, name) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1 });
   await ctx.route('**/config.js', (r) => r.fulfill({ contentType: 'text/javascript',
-    body: `window.APP_CONFIG=${JSON.stringify({ SUPABASE_URL: API, SUPABASE_ANON_KEY: env.ANON_KEY, VAPID_PUBLIC_KEY: '' })}` }));
+    body: `window.APP_CONFIG=${JSON.stringify({ SUPABASE_URL: API, SUPABASE_ANON_KEY: process.env.APP_KEY || env.ANON_KEY, VAPID_PUBLIC_KEY: '' })}` }));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => { if (m.type() === 'error' && !/websocket|realtime|Failed to load resource/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
