@@ -34,7 +34,7 @@ Use Chrome on Android or Safari on iPhone. Open each site in **desktop mode** if
 
 ### 3. Publish the app
 1. On GitHub, open `web/config.js`, tap the ✏️ pencil, and paste your Project URL and anon key. Tap **Commit changes**.
-2. Go to repository **Settings → Pages**: Source **GitHub Actions**. The included workflow publishes the `web` folder. Your app address will be `https://<your-username>.github.io/society-app/`.
+2. Go to repository **Settings → Pages**: Source **GitHub Actions**. The included workflow publishes the `web` folder. Your app address will be `https://<your-username>.github.io/<Repo-Name>/`. The repository name is case-sensitive here (e.g. `Society-App`).
 3. In Supabase, open **Authentication → URL Configuration**. Set **Site URL** to that address, and add it under **Redirect URLs** too.
 
 ### 4. Sign-in emails (important for 1,000 members)
