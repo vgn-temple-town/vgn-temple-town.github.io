@@ -228,3 +228,12 @@ textarea { resize: vertical; }
 .duty.on { border: 2px solid var(--ok); }
 .avatar.ok-bg { background: var(--ok-soft); color: var(--ok); } .avatar.bad-bg { background: var(--bad-soft); color: var(--bad); }
 .pick { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }
+
+/* ---------- ledger & contracts */
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .92rem; } .kv:last-child { border: 0; }
+.ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
+.avatar.warn-bg { background: var(--warn-soft); color: var(--warn); }
+.tbl { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); } .tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl tfoot th { border: 0; }
+#due-bar .banner { margin: 10px 16px 0; width: auto; }

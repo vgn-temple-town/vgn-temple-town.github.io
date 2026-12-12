@@ -274,12 +274,14 @@ function settings(el) {
     <label class="field"><span>UPI payee name</span><input name="upi_name" value="${s.upi_name || ''}"></label>
     <label class="field"><span>Max vehicles per flat</span><input name="max_vehicles_per_flat" type="number" min="1" value="${s.max_vehicles_per_flat}"></label>
     <label class="field"><span>Overstay alert after (minutes)</span><input name="overstay_minutes" type="number" min="15" value="${s.overstay_minutes}"></label>
+    <label class="field"><span>Opening bank balance (₹)</span><input name="opening_balance" type="number" step="0.01" value="${s.opening_balance ?? 0}"></label>
+    <label class="field"><span>Balance as on date</span><input name="opening_date" type="date" value="${s.opening_date || ''}"></label>
     <label class="field"><span>EC approvals needed per invoice</span><input name="invoice_approvals" type="number" min="1" max="10" value="${s.invoice_approvals ?? 2}"></label></div>
     <button class="btn primary" type="submit">Save settings</button></form>`;
   onSubmit(el.querySelector('#st'), async (v) => {
     S.settings = await q(sb.from('settings').update({
       society_name: v.society_name.trim(), upi_id: v.upi_id.trim() || null, upi_name: v.upi_name.trim() || null,
-      max_vehicles_per_flat: Number(v.max_vehicles_per_flat), overstay_minutes: Number(v.overstay_minutes), invoice_approvals: Number(v.invoice_approvals),
+      max_vehicles_per_flat: Number(v.max_vehicles_per_flat), overstay_minutes: Number(v.overstay_minutes), invoice_approvals: Number(v.invoice_approvals), opening_balance: Number(v.opening_balance) || 0, opening_date: v.opening_date || null,
     }).eq('id', 1).select().single());
     toast('Settings saved', 'ok');
   });

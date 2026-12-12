@@ -9,6 +9,7 @@ export function more(el) {
     ...(['admin', 'committee', 'guard', 'staff'].includes(S.me.role) ? [['attendance', 'clock', 'Staff attendance', 'Check in, on duty now, timesheets']] : []),
     ['profile', 'user', 'Profile & settings', 'Notifications, privacy, sign out'],
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['invoices', 'rupee', 'Invoices & cheques', 'Approve vendor bills, record signed cheques']] : []),
+    ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['ledger', 'list', 'Accounts ledger', 'Money in and out, bank balance, yearly report'], ['contracts', 'clock', 'AMC & contracts', 'Expiry and service reminders']] : []),
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['admin', 'cog', 'Admin panel', 'Members, flats, vehicles, bills, settings']] : []),
   ];
   el.innerHTML = html`<h2>More</h2><div class="card list">${items.map(([r, ic, t, s]) => html`<a class="row" href="#/${r}">

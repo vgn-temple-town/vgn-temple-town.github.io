@@ -1,7 +1,7 @@
 -- Security self-check. Run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
 -- Everything runs in a transaction and is rolled back.
 begin;
-truncate invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
+truncate ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
 delete from auth.users;
 
 -- act as a signed-in user
@@ -229,6 +229,7 @@ begin
 end $$;
 
 -- invoices and cheques
+update settings set invoice_approvals = 2;
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000010', 'ec1@x'), ('00000000-0000-0000-0000-000000000011', 'ec2@x'), ('00000000-0000-0000-0000-000000000012', 'tr@x');
 insert into members (id, name, role, status) values
@@ -299,6 +300,38 @@ begin
   perform pg_temp.as_root();
 
   raise notice 'ALL INVOICE / CHEQUE CHECKS PASSED';
+end $$;
+
+-- ledger and contracts
+update settings set opening_balance = 50000, opening_date = current_date - 30;
+insert into bills (flat_id, period, amount, due_date, status, paid_at, utr) values (1, '2026-01', 2500, current_date, 'paid', now(), 'UTR1');
+
+do $$
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000012');  -- treasurer
+  insert into ledger_entries (kind, category, amount, ref) values ('income', 'Bank interest', 1000, 'FD-1');
+  update ledger_entries set amount = 1;
+  assert (select amount from ledger_entries) = 1000, 'entries cannot be edited';
+  assert (select count(*) from ledger) = 3, 'ledger: bill + cheque + manual (cancelled cheque left out)';
+  assert ledger_balance(current_date + 2) = 50000 + 2500 + 1000 - 15000, 'running balance';
+  assert ledger_balance(current_date - 31) = 50000, 'opening balance before activity';
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000010');  -- EC member
+  assert (select count(*) from ledger) = 3, 'EC sees the ledger';
+  assert pg_temp.fails($q$insert into ledger_entries (kind, category, amount) values ('expense', 'Misc', 5)$q$), 'EC cannot add entries';
+  insert into contracts (service, vendor, end_date, next_service) values ('Lift AMC', 'Otis', current_date + 20, current_date + 3);
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');  -- resident
+  assert (select count(*) from ledger) = 0 and (select count(*) from ledger_entries) = 0 and (select count(*) from contracts) = 0, 'resident sees no accounts';
+  assert ledger_balance(current_date) is null, 'resident gets no balance';
+  assert pg_temp.fails($q$select * from ledger_all$q$), 'internal view blocked';
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');  -- guard
+  assert (select count(*) from ledger) = 0, 'guard sees no ledger';
+  perform pg_temp.as_root();
+
+  raise notice 'ALL LEDGER / CONTRACT CHECKS PASSED';
 end $$;
 
 rollback;

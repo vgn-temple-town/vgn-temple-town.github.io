@@ -6,13 +6,14 @@ import * as C from './community.js';
 import { admin } from './admin.js';
 import { attendance } from './attendance.js';
 import { invoices } from './accounts.js';
+import { ledger, contracts, dueItems, localDate } from './ledger.js';
 
 const app = document.getElementById('app');
 const routes = {
   home: R.home, passes: R.passes, vehicles: R.vehicles, bills: R.bills,
   gate: G.gate, inside: G.inside, log: G.log,
   notices: C.notices, complaints: C.complaints, directory: C.directory, profile: C.profile, more: C.more,
-  admin, attendance, invoices,
+  admin, attendance, invoices, ledger, contracts,
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -138,6 +139,7 @@ function shell() {
     </header>
     <div id="offline" class="offline" hidden>You are offline · gate entries are saved and will sync</div>
     <div id="sos-bar"></div>
+    <div id="due-bar"></div>
     <main id="view" tabindex="-1"></main>
     <nav class="tabs">${tabsFor(S.me.role).map(([r, label, ic]) => html`<a href="#/${r}" data-r="${r}">${icon(ic)}<span>${label}</span></a>`)}</nav>`;
   const off = document.getElementById('offline');
@@ -145,6 +147,7 @@ function shell() {
   addEventListener('online', net); addEventListener('offline', net); net();
   addEventListener('hashchange', route);
   if (isGuard()) refreshSos();
+  if (['admin', 'committee', 'treasurer'].includes(S.me.role)) refreshDue();
   loadPhotos(app.querySelector('.top'));
 }
 
@@ -199,6 +202,19 @@ function approvalSheet(e) {
     yes: async () => { await q(sb.rpc('respond_entry', { entry_id: e.id, allow: true })); p.close(); toast('Visitor allowed', 'ok'); },
     no: async () => { await q(sb.rpc('respond_entry', { entry_id: e.id, allow: false })); p.close(); toast('Visitor denied'); },
   });
+}
+
+// AMC reminders for EC / Treasurer / admin: contracts expiring and service visits due. Hidden for the day once dismissed.
+async function refreshDue() {
+  const bar = document.getElementById('due-bar');
+  if (localStorage.getItem('due-dismissed') === localDate()) return;
+  const { data } = await sb.from('contracts').select('*').eq('active', true);
+  const due = dueItems(data || []);
+  if (!due.length) return;
+  bar.innerHTML = html`<div class="banner ${due.some((d) => d.bad) ? 'bad' : 'warn'}">${icon('alert')}
+    <a class="grow" href="#/contracts"><b>${due.length} AMC reminder${due.length === 1 ? '' : 's'}</b><br><span>${due.slice(0, 2).map((d) => d.text).join(' · ')}${due.length > 2 ? ' …' : ''}</span></a>
+    <button class="btn ghost small" data-act="hide" aria-label="Hide for today">${icon('x')}</button></div>`;
+  on(bar, { hide: () => { localStorage.setItem('due-dismissed', localDate()); bar.innerHTML = ''; } });
 }
 
 // Red banner on guard & committee screens for every open SOS.

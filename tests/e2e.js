@@ -60,7 +60,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   const stamp = Date.now();
   const mail = (n) => `${n}${stamp}@test.local`;
   // local test database only: start empty
-  sql('truncate invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
+  sql('truncate ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
   const browser = await chromium.launch();
   const admin = await phone(browser, 'admin');
   const res = await phone(browser, 'resident');
@@ -338,6 +338,50 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await admin.waitForSelector('#pane >> text=Cheque 004512');
   await admin.shot('21-invoice-history');
   sql(`update members set role = 'resident' where name = 'Ravi Resident'`);
+
+  // --- ledger and AMC reminders
+  sql(`update settings set opening_balance = 100000, opening_date = current_date - 40`);
+  const day = (n) => { const d = new Date(Date.now() + n * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  await admin.goto(APP + '#/ledger'); await admin.reload();
+  await admin.waitForSelector('.row:has-text("Lift AMC") >> text=−₹18,500'); // the cheque, from the invoice
+  await admin.waitForSelector('.row:has-text("Maintenance")');
+  await admin.click('[data-act=add]');
+  await admin.fill('.sheet input[name=amount]', '1200');
+  await admin.fill('.sheet input[name=category]', 'Bank interest');
+  await admin.fill('.sheet input[name=ref]', 'FD-2026-Q3');
+  await admin.click('.sheet >> text=Save entry');
+  await toast(admin, 'Entry saved');
+  await admin.waitForSelector('.row:has-text("Bank interest") >> text=+₹1,200');
+  const bal = Number(sql(`select ledger_balance(current_date + 2)`)); // run as postgres: role check returns null
+  assert.ok(Number.isNaN(bal) || bal === 0, 'balance hidden without a role');
+  await admin.shot('22-ledger-month');
+  await admin.click('text=Financial year');
+  await admin.waitForSelector('.tbl tfoot');
+  await admin.shot('23-ledger-year');
+
+  await admin.goto(APP + '#/contracts');
+  await admin.click('[data-act=edit]');
+  await admin.fill('.sheet input[name=service]', 'Lift AMC');
+  await admin.fill('.sheet input[name=vendor]', 'Otis Lifts');
+  await admin.fill('.sheet input[name=phone]', '9800000099');
+  await admin.fill('.sheet input[name=end_date]', day(10));
+  await admin.fill('.sheet input[name=next_service]', day(2));
+  await admin.click('.sheet >> text=Save');
+  await toast(admin, 'Contract saved');
+  await admin.waitForSelector('text=Lift AMC expires in 10 days');
+  await admin.waitForSelector('text=Lift AMC service in 2 days');
+  await admin.reload();
+  await admin.waitForSelector('#due-bar >> text=2 AMC reminders');
+  await admin.shot('24-amc-reminders');
+  await admin.click('#pane, #view >> .row:has-text("Lift AMC") >> nth=-1');
+  await admin.click('.sheet >> text=Renew');
+  await admin.click('.sheet >> text=Save');
+  await toast(admin, 'Contract renewed');
+  assert.equal(sql(`select count(*) filter (where active) || '/' || count(*) from contracts`), '1/2', 'renewal replaces the old contract');
+  await admin.click('#due-bar [data-act=hide]');
+  await admin.reload();
+  await admin.waitForSelector('h2:has-text("AMC")');
+  assert.equal(await admin.locator('#due-bar .banner').count(), 0, 'banner hidden for today');
 
   // --- offline: resident car out with no internet, syncs when back
   await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
