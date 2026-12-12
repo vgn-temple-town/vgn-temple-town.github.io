@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generate notification keys</title><link rel="stylesheet" href="css/app.css"></head>
+<body><main><div class="card stack">
+<h2>Notification keys</h2>
+<p class="muted small">Made on this phone; nothing is sent anywhere. Generate once, then copy each key to the place shown (README step 5). Keep the private key secret.</p>
+<button class="btn primary big" id="go">Generate keys</button>
+<label class="field"><span>Public key → config.js VAPID_PUBLIC_KEY and Supabase secret VAPID_PUBLIC_KEY</span><textarea id="pub" rows="3" readonly></textarea></label>
+<label class="field"><span>Private key → Supabase secret VAPID_PRIVATE_KEY only</span><textarea id="priv" rows="2" readonly></textarea></label>
+</div></main>
+<script>
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+document.getElementById('go').onclick = async () => {
+  const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  document.getElementById('pub').value = b64(await crypto.subtle.exportKey('raw', k.publicKey));
+  document.getElementById('priv').value = (await crypto.subtle.exportKey('jwk', k.privateKey)).d;
+};
+</script></body></html>

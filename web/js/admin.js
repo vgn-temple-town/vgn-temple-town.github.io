@@ -1,0 +1,217 @@
+// Admin panel: members, flats, vehicles, bills & payments, blacklist, settings.
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv } from './core.js';
+import { monthName } from './resident.js';
+
+const TABS = {
+  members: ['Members', ['admin']],
+  flats: ['Flats', ['admin']],
+  vehicles: ['Vehicles', ['admin', 'committee']],
+  bills: ['Bills', ['admin', 'treasurer']],
+  blacklist: ['Blacklist', ['admin', 'committee']],
+  settings: ['Settings', ['admin']],
+};
+
+export async function admin(el, tab) {
+  const mine = Object.keys(TABS).filter((t) => TABS[t][1].includes(S.me.role));
+  if (!mine.length) { el.innerHTML = html`${empty('cog', 'Admin access only')}`; return; }
+  if (!mine.includes(tab)) tab = mine[0];
+  el.innerHTML = html`<h2>Admin</h2><div class="pills scroll">${mine.map((t) => html`<a href="#/admin/${t}" class="${t === tab ? 'on' : ''}">${TABS[t][0]}</a>`)}</div><div id="pane"></div>`;
+  const pane = el.querySelector('#pane');
+  await { members, flats, vehicles, bills, blacklist, settings }[tab](pane);
+}
+
+// ---------------------------------------------------------------- members
+
+const ROLES = ['resident', 'committee', 'treasurer', 'guard', 'admin'];
+
+async function members(el) {
+  const list = await q(sb.from('members').select('*, flats(tower, number)').order('created_at', { ascending: false }));
+  const pending = list.filter((m) => m.status === 'pending');
+  const draw = (t = '') => {
+    const rest = list.filter((m) => m.status !== 'pending' && (!t || `${m.name} ${m.email} ${m.flats ? flatLabel(m.flats) : ''}`.toLowerCase().includes(t)));
+    el.querySelector('#mrows').innerHTML = html`${rest.slice(0, 150).map(memberRow)}`;
+  };
+  const memberRow = (m) => html`<div class="row" data-act="edit" data-id="${m.id}">
+    <div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>
+    <div class="grow"><div class="title">${m.name} <span class="muted">· ${m.flats ? flatLabel(m.flats) : 'no flat'}</span></div>
+      <div class="sub">${m.email || ''} ${m.phone ? `· ${m.phone}` : ''} · ${m.is_owner ? 'Owner' : 'Tenant'}</div></div>
+    <div class="end">${chip(m.role, m.role === 'resident' ? '' : 'brand')}${m.status === 'rejected' ? chip('Rejected', 'bad') : ''}</div></div>`;
+  el.innerHTML = html`
+    <h3 class="section">Waiting for approval <span class="count">${pending.length}</span></h3>
+    <div class="card list">${pending.length ? pending.map(memberRow) : empty('check', 'No pending requests')}</div>
+    <h3 class="section">All members · ${list.length - pending.length}</h3>
+    <div class="card filters"><input id="mq" type="search" placeholder="Search name, email, flat"></div>
+    <div class="card list" id="mrows"></div>`;
+  el.querySelector('#mq').oninput = (e) => draw(e.target.value.trim().toLowerCase());
+  draw();
+  on(el, {
+    edit: ({ id }) => {
+      const m = list.find((x) => x.id === id);
+      const p = sheet(html`<h2>${m.name}</h2><p class="muted">${m.email || ''} · ${m.phone || ''}</p><form class="stack">
+        <label class="field"><span>Flat</span><select name="flat_id"><option value="">No flat (staff)</option>${flatOptions(m.flat_id)}</select></label>
+        <label class="field"><span>Role</span><select name="role">${ROLES.map((r) => html`<option ${r === m.role ? 'selected' : ''}>${r}</option>`)}</select></label>
+        <div class="row-btns"><button class="btn danger" type="button" data-act="reject">${m.status === 'pending' ? 'Reject' : 'Remove access'}</button>
+        <button class="btn ok" type="submit">${m.status === 'approved' ? 'Save' : 'Approve'}</button></div></form>`);
+      onSubmit(p.querySelector('form'), async (v) => {
+        await q(sb.from('members').update({ status: 'approved', role: v.role, flat_id: v.flat_id ? Number(v.flat_id) : null }).eq('id', m.id));
+        p.close(); toast(`${m.name} approved`, 'ok'); members(el);
+      });
+      on(p, {
+        reject: async () => {
+          if (m.id === S.me.id) return toast("You can't remove yourself", 'bad');
+          await q(sb.from('members').update({ status: 'rejected' }).eq('id', m.id));
+          p.close(); members(el);
+        },
+      });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- flats
+
+async function flats(el) {
+  const list = await q(sb.from('flats').select('id, tower, number, sqft').order('tower').order('number'));
+  const towers = Object.entries(list.reduce((a, f) => ({ ...a, [f.tower]: (a[f.tower] || 0) + 1 }), {}));
+  el.innerHTML = html`
+    <div class="stats">${towers.length ? towers.map(([t, n]) => html`<div class="stat"><b>${n}</b><span>Tower ${t}</span></div>`) : html`<div class="stat"><b>0</b><span>Flats</span></div>`}</div>
+    <form class="card stack" id="gen"><h3>Add a tower quickly</h3>
+      <div class="grid2"><label class="field"><span>Tower / block</span><input name="tower" required placeholder="A"></label>
+      <label class="field"><span>Sq. ft (optional)</span><input name="sqft" type="number" min="0"></label>
+      <label class="field"><span>Floors from</span><input name="f1" type="number" value="1" min="0" required></label>
+      <label class="field"><span>Floors to</span><input name="f2" type="number" value="10" min="0" required></label></div>
+      <label class="field"><span>Flats per floor</span><input name="per" type="number" value="4" min="1" max="30" required></label>
+      <p class="sub">Creates numbers like 101, 102 … 1004.</p>
+      <button class="btn primary" type="submit">Create flats</button></form>
+    <form class="card stack" id="csv"><h3>Or paste a list</h3>
+      <label class="field"><span>One flat per line: tower, number, sqft</span><textarea name="rows" rows="5" placeholder="A, 101, 1200&#10;A, 102, 1450&#10;Villa, 7, 2400"></textarea></label>
+      <button class="btn primary" type="submit">Add flats</button></form>`;
+  const add = async (rows) => {
+    if (!rows.length) return toast('Nothing to add', 'bad');
+    await q(sb.from('flats').upsert(rows, { onConflict: 'tower,number', ignoreDuplicates: true }));
+    toast(`${rows.length} flats saved`, 'ok');
+    S.flats = await q(sb.from('flats').select('id, tower, number, sqft').order('tower').order('number'));
+    flats(el);
+  };
+  onSubmit(el.querySelector('#gen'), (v) => {
+    const rows = [];
+    for (let f = Number(v.f1); f <= Number(v.f2); f++) for (let n = 1; n <= Number(v.per); n++) rows.push({ tower: v.tower.trim().toUpperCase(), number: `${f}${String(n).padStart(2, '0')}`, sqft: v.sqft ? Number(v.sqft) : null });
+    return add(rows);
+  });
+  onSubmit(el.querySelector('#csv'), (v) => add(v.rows.split('\n').map((l) => l.split(',').map((x) => x.trim())).filter((r) => r[0] && r[1])
+    .map(([tower, number, sqft]) => ({ tower: tower.toUpperCase(), number, sqft: Number(sqft) || null }))));
+}
+
+// ---------------------------------------------------------------- vehicles
+
+async function vehicles(el) {
+  const list = await q(sb.from('vehicles').select('*, flats(tower, number)').order('created_at', { ascending: false }));
+  const pending = list.filter((v) => v.status === 'pending');
+  const row = (v) => html`<div class="row"><div class="grow">${plate(v.plate)}<div class="sub"><b>${flatLabel(v.flats)}</b> · ${[v.kind, v.model, v.colour, v.slot].filter(Boolean).join(' · ')}</div></div>
+    <div class="mini-btns">${v.status === 'pending' ? html`<button class="btn ok small" data-act="ok" data-id="${v.id}">${icon('check')}Approve</button>` : ''}
+    <button class="btn danger-ghost small" data-act="del" data-id="${v.id}" aria-label="Remove">${icon('trash')}</button></div></div>`;
+  el.innerHTML = html`<h3 class="section">Waiting for approval <span class="count">${pending.length}</span></h3>
+    <div class="card list">${pending.length ? pending.map(row) : empty('check', 'Nothing to approve')}</div>
+    <h3 class="section">All vehicles · ${list.length - pending.length}</h3>
+    <div class="card filters"><input id="vq" type="search" placeholder="Search plate or flat"></div><div class="card list" id="vrows"></div>`;
+  const draw = (t) => {
+    const n = normPlate(t);
+    el.querySelector('#vrows').innerHTML = html`${list.filter((v) => v.status === 'approved' && (!t || v.plate.includes(n) || flatLabel(v.flats).toUpperCase().includes(t.toUpperCase()))).slice(0, 150).map(row)}`;
+  };
+  el.querySelector('#vq').oninput = (e) => draw(e.target.value.trim());
+  draw('');
+  on(el, {
+    ok: async ({ id }) => { await q(sb.from('vehicles').update({ status: 'approved' }).eq('id', id)); toast('Vehicle approved', 'ok'); vehicles(el); },
+    del: async ({ id }) => { if (await confirmSheet('Remove vehicle?', 'It will no longer be recognised at the gate.', 'Remove', 'danger')) { await q(sb.from('vehicles').delete().eq('id', id)); vehicles(el); } },
+  });
+}
+
+// ---------------------------------------------------------------- bills
+
+async function bills(el) {
+  const now = new Date();
+  const period = localStorage.getItem('bill-period') || now.toISOString().slice(0, 7);
+  const [list, submitted] = await Promise.all([
+    q(sb.from('bills').select('*, flats(tower, number)').eq('period', period).order('flat_id')),
+    q(sb.from('bills').select('*, flats(tower, number)').eq('status', 'submitted').order('period')),
+  ]);
+  const sum = (s) => list.filter((b) => !s || b.status === s).reduce((t, b) => t + Number(b.amount), 0);
+  const today = now.toISOString().slice(0, 10);
+  const defaulters = list.filter((b) => b.status === 'unpaid' && b.due_date < today);
+  el.innerHTML = html`
+    <div class="card filters"><label class="field grow"><span>Month</span><input type="month" id="per" value="${period}"></label></div>
+    <div class="stats"><div class="stat"><b>${money(sum())}</b><span>Billed</span></div><div class="stat ok"><b>${money(sum('paid'))}</b><span>Collected</span></div>
+      <div class="stat ${defaulters.length ? 'bad' : ''}"><b>${list.filter((b) => b.status !== 'paid').length}</b><span>Pending flats</span></div></div>
+
+    <h3 class="section">Payments to confirm <span class="count">${submitted.length}</span></h3>
+    <div class="card list">${submitted.length ? submitted.map((b) => html`<div class="row"><div class="grow"><div class="title">${flatLabel(b.flats)} · ${money(b.amount)}</div>
+      <div class="sub">${monthName(b.period)} · UTR <b>${b.utr}</b></div><div class="sub">Check this UTR in the bank / UPI app before confirming</div></div>
+      <div class="mini-btns"><button class="btn ok small" data-act="paid" data-id="${b.id}">${icon('check')}Received</button><button class="btn danger-ghost small" data-act="bounce" data-id="${b.id}">Not found</button></div></div>`)
+      : empty('check', 'No payments waiting')}</div>
+
+    ${list.length ? '' : html`<form class="card stack" id="gen"><h3>Generate bills for ${monthName(period)}</h3>
+      <div class="grid2"><label class="field"><span>Rate per sq. ft (₹)</span><input name="rate" type="number" step="0.01" min="0" value="0" required></label>
+      <label class="field"><span>Fixed per flat (₹)</span><input name="fixed" type="number" step="0.01" min="0" value="0" required></label></div>
+      <label class="field"><span>Due date</span><input name="due" type="date" required value="${period}-10"></label>
+      <p class="sub">Amount = sq. ft × rate + fixed. Flats without sq. ft pay only the fixed amount.</p>
+      <button class="btn primary" type="submit">Generate</button></form>`}
+
+    ${list.length ? html`<div class="page-head"><h3 class="section">${monthName(period)} · ${list.length} flats</h3>
+      <div class="mini-btns"><button class="btn ghost small" data-act="remind">${icon('bell')}Remind unpaid</button><button class="btn ghost small" data-act="csv">Export</button></div></div>
+      <div class="card list">${list.map((b) => html`<div class="row"><div class="grow"><div class="title">${flatLabel(b.flats)}</div><div class="sub">Due ${fmtDate(b.due_date)}${b.utr ? ` · UTR ${b.utr}` : ''}</div></div>
+        <div class="end"><b>${money(b.amount)}</b>${b.status === 'paid' ? chip('Paid', 'ok') : b.status === 'submitted' ? chip('Confirming', 'warn') : chip(b.due_date < today ? 'Overdue' : 'Unpaid', b.due_date < today ? 'bad' : 'warn')}
+        ${b.status === 'unpaid' ? html`<button class="btn ghost small" data-act="paid" data-id="${b.id}">Mark paid (cash)</button>` : ''}</div></div>`)}</div>` : ''}`;
+
+  el.querySelector('#per').onchange = (e) => { localStorage.setItem('bill-period', e.target.value); bills(el); };
+  const gen = el.querySelector('#gen');
+  if (gen) onSubmit(gen, async (v) => {
+    const n = await q(sb.rpc('generate_bills', { p_period: period, p_due: v.due, p_rate: Number(v.rate), p_fixed: Number(v.fixed) }));
+    toast(`${n} bills created`, 'ok'); bills(el);
+  });
+  on(el, {
+    paid: async ({ id }) => { await q(sb.from('bills').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', id)); toast('Marked as paid', 'ok'); bills(el); },
+    bounce: async ({ id }) => {
+      if (!await confirmSheet('Payment not found?', 'The bill goes back to unpaid so the resident can enter the correct UTR.', 'Mark unpaid', 'danger')) return;
+      await q(sb.from('bills').update({ status: 'unpaid', utr: null }).eq('id', id)); bills(el);
+    },
+    remind: () => { notify('bills'); toast('Reminders sent to flats with unpaid bills', 'ok'); },
+    csv: () => downloadCsv(`maintenance-${period}.csv`, [['Flat', 'Amount', 'Due', 'Status', 'UTR', 'Paid on'],
+      ...list.map((b) => [flatLabel(b.flats), b.amount, b.due_date, b.status, b.utr, fmtDate(b.paid_at)])]),
+  });
+}
+
+// ---------------------------------------------------------------- blacklist
+
+async function blacklist(el) {
+  const list = await q(sb.from('blacklist').select('*').order('created_at', { ascending: false }));
+  el.innerHTML = html`<form class="card stack" id="bl"><h3>Block a vehicle</h3>
+      <div class="grid2"><label class="field"><span>Plate</span><input name="plate" required class="upper" autocapitalize="characters"></label>
+      <label class="field"><span>Reason</span><input name="reason" placeholder="Reason shown to guard"></label></div>
+      <button class="btn danger" type="submit">Add to blacklist</button></form>
+    <div class="card list">${list.length ? list.map((b) => html`<div class="row"><div class="grow">${plate(b.plate)}<div class="sub">${b.reason || ''} · ${fmtDate(b.created_at)}</div></div>
+      <button class="btn ghost small" data-act="del" data-p="${b.plate}">Unblock</button></div>`) : empty('shield', 'No blocked vehicles')}</div>`;
+  onSubmit(el.querySelector('#bl'), async (v) => {
+    await q(sb.from('blacklist').insert({ plate: normPlate(v.plate), reason: v.reason || null }));
+    blacklist(el);
+  });
+  on(el, { del: async ({ p }) => { await q(sb.from('blacklist').delete().eq('plate', p)); blacklist(el); } });
+}
+
+// ---------------------------------------------------------------- settings
+
+function settings(el) {
+  const s = S.settings;
+  el.innerHTML = html`<form class="card stack" id="st">
+    <label class="field"><span>Society name</span><input name="society_name" value="${s.society_name}" required></label>
+    <div class="grid2"><label class="field"><span>Society UPI ID</span><input name="upi_id" value="${s.upi_id || ''}" placeholder="society@okhdfcbank"></label>
+    <label class="field"><span>UPI payee name</span><input name="upi_name" value="${s.upi_name || ''}"></label>
+    <label class="field"><span>Max vehicles per flat</span><input name="max_vehicles_per_flat" type="number" min="1" value="${s.max_vehicles_per_flat}"></label>
+    <label class="field"><span>Overstay alert after (minutes)</span><input name="overstay_minutes" type="number" min="15" value="${s.overstay_minutes}"></label></div>
+    <button class="btn primary" type="submit">Save settings</button></form>`;
+  onSubmit(el.querySelector('#st'), async (v) => {
+    S.settings = await q(sb.from('settings').update({
+      society_name: v.society_name.trim(), upi_id: v.upi_id.trim() || null, upi_name: v.upi_name.trim() || null,
+      max_vehicles_per_flat: Number(v.max_vehicles_per_flat), overstay_minutes: Number(v.overstay_minutes),
+    }).eq('id', 1).select().single());
+    toast('Settings saved', 'ok');
+  });
+}

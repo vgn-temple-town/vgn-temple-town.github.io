@@ -1,0 +1,18 @@
+{
+  "name": "society-app",
+  "version": "1.0.0",
+  "description": "Free gated-community app: visitors, vehicles, bills, SOS",
+  "scripts": {
+    "test": "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql && node tests/e2e.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "qrcode-generator": "^2.0.4",
+    "supabase": "^3.6.0",
+    "web-push": "^4.0.0"
+  },
+  "private": true
+}

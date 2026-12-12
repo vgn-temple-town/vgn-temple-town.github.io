@@ -1,0 +1,122 @@
+-- Security self-check. Run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
+-- Everything runs in a transaction and is rolled back.
+begin;
+truncate gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
+delete from auth.users;
+
+-- act as a signed-in user
+create function pg_temp.as_user(u uuid) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+  select set_config('role', 'authenticated', true);
+$$;
+create function pg_temp.as_root() returns void language sql as $$ select set_config('role', 'postgres', true) $$;
+-- expect a statement to fail
+create function pg_temp.fails(q text) returns boolean language plpgsql as $$
+begin execute q; return false; exception when others then return true; end $$;
+
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000a', 'admin@x'),
+  ('00000000-0000-0000-0000-000000000001', 'r1@x'),
+  ('00000000-0000-0000-0000-000000000002', 'r2@x'),
+  ('00000000-0000-0000-0000-00000000000b', 'guard@x'),
+  ('00000000-0000-0000-0000-00000000000c', 'pending@x');
+insert into flats (tower, number, sqft) values ('A', '101', 1000), ('A', '102', 1500);
+insert into members (id, name, phone, flat_id, role, status, show_phone) values
+  ('00000000-0000-0000-0000-00000000000a', 'Admin', '900', null, 'admin', 'approved', false),
+  ('00000000-0000-0000-0000-000000000001', 'R1', '901', 1, 'resident', 'approved', false),
+  ('00000000-0000-0000-0000-000000000002', 'R2', '902', 2, 'resident', 'approved', true),
+  ('00000000-0000-0000-0000-00000000000b', 'Guard', '909', null, 'guard', 'approved', false);
+insert into vehicles (flat_id, plate, status) values (1, 'mh-12 ab 1234', 'approved'), (2, 'KA01XY9999', 'approved');
+
+do $$
+declare e gate_log; code text; n int;
+begin
+  assert (select plate from vehicles where flat_id = 1) = 'MH12AB1234', 'plate normalised';
+
+  -- pending user: can sign up as resident only, sees nothing private
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+  assert pg_temp.fails($q$insert into members (id, name, role, status) values ('00000000-0000-0000-0000-00000000000c', 'P', 'admin', 'approved')$q$), 'cannot sign up as admin';
+  insert into members (id, name, flat_id) values ('00000000-0000-0000-0000-00000000000c', 'P', 1);
+  assert (select count(*) from vehicles) = 0, 'pending sees no vehicles';
+  assert (select count(*) from directory) = 0, 'pending sees no directory';
+  assert (select count(*) from flats) = 2, 'pending can pick a flat';
+  perform pg_temp.as_root();
+
+  -- resident 1
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert pg_temp.fails($q$update members set role = 'admin' where id = '00000000-0000-0000-0000-000000000001'$q$), 'no self-promotion';
+  update members set name = 'Resident One' where id = '00000000-0000-0000-0000-000000000001';
+  assert (select count(*) from members) = 1, 'resident sees only own member row';
+  assert (select phone from directory where name = 'R2') = '902', 'shared phone visible';
+  assert (select phone from directory where name = 'Admin') is null, 'hidden phone hidden';
+  assert (select count(*) from vehicles) = 1, 'resident sees only own vehicles';
+  assert pg_temp.fails($q$insert into vehicles (flat_id, plate) values (2, 'KA02ZZ1111')$q$), 'cannot add vehicle to other flat';
+  assert pg_temp.fails($q$insert into vehicles (flat_id, plate, status) values (1, 'KA02ZZ1111', 'approved')$q$), 'cannot self-approve vehicle';
+  insert into vehicles (flat_id, plate) values (1, 'KA02ZZ1111');
+  assert pg_temp.fails($q$update vehicles set status = 'approved' where plate = 'KA02ZZ1111'$q$) or
+         (select status from vehicles where plate = 'KA02ZZ1111') = 'pending', 'cannot approve own vehicle';
+  insert into passes (flat_id, guest_name, plate) values (1, 'Guest G', 'TN 09 Q 7') returning passes.code into code;
+  assert code ~ '^\d{6}$', 'pass code is 6 digits';
+  assert pg_temp.fails($q$insert into passes (flat_id, guest_name) values (2, 'x')$q$), 'cannot create pass for other flat';
+  assert pg_temp.fails($q$insert into gate_log (kind, flat_id, status) values ('guest', 1, 'inside')$q$), 'resident cannot write gate log';
+  assert pg_temp.fails($q$select use_pass('000000')$q$), 'resident cannot use passes';
+  insert into sos (flat_id) values (1);
+  perform pg_temp.as_root();
+
+  -- guard
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert (select count(*) from vehicles) = 3, 'guard sees all vehicles';
+  assert (select count(*) from sos where resolved_at is null) = 1, 'guard sees SOS';
+  e := use_pass(code, 'Main');
+  assert e.status = 'inside' and e.flat_id = 1 and e.plate = 'TN09Q7', 'pass logs entry';
+  assert pg_temp.fails(format('select use_pass(%L)', code)), 'single-use pass cannot be reused';
+  e := vehicle_move((select id from vehicles where plate = 'MH12AB1234'), 'in', 'Main');
+  assert e.status = 'inside', 'vehicle in';
+  e := vehicle_move((select id from vehicles where plate = 'MH12AB1234'), 'in', 'Main');
+  assert (select count(*) from gate_log where plate = 'MH12AB1234' and status = 'inside') = 1, 'missed exit closed';
+  e := vehicle_move((select id from vehicles where plate = 'MH12AB1234'), 'out', 'Main');
+  assert e.status = 'out' and e.out_at is not null, 'vehicle out';
+  e := vehicle_move((select id from vehicles where plate = 'KA01XY9999'), 'out');
+  assert e.status = 'out' and e.in_at is null, 'exit without entry still logged';
+  assert pg_temp.fails($q$select vehicle_move((select id from vehicles where plate = 'KA02ZZ1111'), 'in')$q$), 'pending vehicle refused';
+  insert into gate_log (kind, name, flat_id) values ('delivery', 'Swiggy', 1), ('guest', 'Stranger', 2);
+  assert pg_temp.fails($q$select generate_bills('2026-12', '2026-12-10', 2, 100)$q$), 'guard cannot bill';
+  update sos set resolved_at = now(), resolved_by = auth.uid();
+  perform pg_temp.as_root();
+
+  -- resident 1 answers only their own visitors
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  perform respond_entry((select id from gate_log where name = 'Swiggy'), true);
+  assert (select status from gate_log where name = 'Swiggy') = 'inside', 'resident approved visitor';
+  assert pg_temp.fails($q$select respond_entry((select id from gate_log where name = 'Stranger'), true)$q$), 'cannot answer other flat';
+  assert not exists (select 1 from gate_log where flat_id = 2), 'cannot see other flat log';
+  perform pg_temp.as_root();
+
+  -- admin: bills
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+  n := generate_bills('2026-12', '2026-12-10', 2, 100);
+  assert n = 2, 'bills generated';
+  assert generate_bills('2026-12', '2026-12-10', 2, 100) = 0, 'no duplicate bills';
+  assert (select amount from bills where flat_id = 2) = 3100, 'amount = sqft*rate + fixed';
+  update members set status = 'approved' where id = '00000000-0000-0000-0000-00000000000c';
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from bills) = 1, 'resident sees own bill';
+  assert pg_temp.fails($q$update bills set status = 'paid'$q$) or not exists (select 1 from bills where status = 'paid'), 'cannot mark own bill paid';
+  assert pg_temp.fails($q$select submit_payment((select id from bills limit 1), '12')$q$), 'short UTR refused';
+  perform submit_payment((select id from bills limit 1), '412345678901');
+  assert (select status from bills) = 'submitted', 'payment submitted';
+  assert pg_temp.fails($q$insert into notices (title, body) values ('x', 'y')$q$), 'resident cannot post notice';
+  perform pg_temp.as_root();
+
+  -- anon sees nothing
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+  assert (select count(*) from flats) = 0 and (select count(*) from gate_log) = 0, 'anon sees nothing';
+  perform pg_temp.as_root();
+
+  raise notice 'ALL RLS CHECKS PASSED';
+end $$;
+
+rollback;

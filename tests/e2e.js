@@ -1,0 +1,238 @@
+// End-to-end smoke test against a LOCAL Supabase (npx supabase start) and
+// the app served at http://127.0.0.1:8080 (python3 -m http.server 8080 -d web).
+// Three phones: admin, resident, guard. Run: node tests/e2e.js [screenshot-dir]
+const { chromium } = require('playwright');
+const { execSync } = require('child_process');
+const assert = require('assert');
+
+const APP = 'http://127.0.0.1:8080/';
+const API = 'http://127.0.0.1:54321';
+const DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const MAIL = 'http://127.0.0.1:54324';
+const env = JSON.parse(execSync('npx supabase status -o json 2>/dev/null', { cwd: __dirname + '/..' }).toString().replace(/^[^{]*/, ''));
+const shots = process.argv[2];
+const sql = (s) => execSync(`psql "${DB}" -qtAc "${s.replace(/"/g, '\\"')}"`).toString().trim();
+const errors = [];
+
+async function otpFor(email) {
+  for (let i = 0; i < 40; i++) {
+    const r = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:' + email)}`)).json();
+    if (r.messages?.length) {
+      const m = await (await fetch(`${MAIL}/api/v1/message/${r.messages[0].ID}`)).json();
+      const code = (m.Text.match(/\b(\d{6})\b/) || [])[1];
+      if (code) return code;
+    }
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  throw new Error('no OTP email for ' + email);
+}
+
+async function phone(browser, name) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1 });
+  await ctx.route('**/config.js', (r) => r.fulfill({ contentType: 'text/javascript',
+    body: `window.APP_CONFIG=${JSON.stringify({ SUPABASE_URL: API, SUPABASE_ANON_KEY: env.ANON_KEY, VAPID_PUBLIC_KEY: '' })}` }));
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  p.on('console', (m) => { if (m.type() === 'error' && !/websocket|realtime|Failed to load resource/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  p.shot = async (f) => { if (shots) { await p.waitForTimeout(300); await p.screenshot({ path: `${shots}/${f}.png` }); } };
+  return p;
+}
+
+async function signIn(p, email) {
+  await p.goto(APP);
+  await p.fill('input[name=email]', email);
+  await p.click('text=Send me a code');
+  await p.fill('input[name=token]', await otpFor(email));
+  await p.click('text=Verify');
+}
+
+async function joinAs(p, name, phoneNo, flat) {
+  await p.fill('input[name=name]', name);
+  await p.fill('input[name=phone]', phoneNo);
+  if (flat) await p.selectOption('select[name=flat_id]', { label: flat });
+  await p.click('text=Request access');
+  await p.waitForSelector('text=Almost there');
+}
+
+const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { timeout: 8000 });
+
+(async () => {
+  const stamp = Date.now();
+  const mail = (n) => `${n}${stamp}@test.local`;
+  // local test database only: start empty
+  sql('truncate gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
+  const browser = await chromium.launch();
+  const admin = await phone(browser, 'admin');
+  const res = await phone(browser, 'resident');
+  const guard = await phone(browser, 'guard');
+
+  // --- admin bootstraps the society
+  await admin.goto(APP); await admin.shot('01-login');
+  await signIn(admin, mail('admin'));
+  await joinAs(admin, 'Asha Admin', '9800000001', null);
+  // the one manual step: make the first account admin (README step 3)
+  sql(`update members set role='admin', status='approved' where email='${mail('admin')}'`);
+  await admin.click('text=Check again');
+  await admin.waitForSelector('.tabs');
+  await admin.goto(APP + '#/admin/flats');
+  const tower = `T${stamp % 1000}`;
+  await admin.fill('#gen input[name=tower]', tower);
+  await admin.fill('#gen input[name=sqft]', '1000');
+  await admin.fill('#gen input[name=f2]', '2');
+  await admin.fill('#gen input[name=per]', '2');
+  await admin.click('#gen button[type=submit]');
+  await toast(admin, '4 flats saved');
+  await admin.goto(APP + '#/admin/settings');
+  await admin.fill('input[name=society_name]', 'Green Meadows');
+  await admin.fill('input[name=upi_id]', 'greenmeadows@okhdfcbank');
+  await admin.click('text=Save settings');
+  await toast(admin, 'Settings saved');
+
+  // --- resident and guard sign up, admin approves both
+  await signIn(res, mail('res'));
+  await joinAs(res, 'Ravi Resident', '9800000002', `${tower}-101`);
+  await signIn(guard, mail('guard'));
+  await joinAs(guard, 'Gopal Guard', '9800000003', null);
+  await admin.goto(APP + '#/admin/members');
+  await admin.click('text=Ravi Resident');
+  await admin.click('.sheet >> text=Approve');
+  await toast(admin, 'approved');
+  await admin.click('text=Gopal Guard');
+  await admin.selectOption('.sheet select[name=role]', 'guard');
+  await admin.click('.sheet >> text=Approve');
+  await toast(admin, 'approved');
+  await admin.shot('10-admin-members');
+
+  // --- resident: add vehicle, guest pass
+  await res.click('text=Check again');
+  await res.waitForSelector('text=Invite guest');
+  await res.goto(APP + '#/vehicles');
+  await res.click('[data-act=add]');
+  await res.fill('input[name=plate]', 'mh 12 ab 1234');
+  await res.fill('input[name=model]', 'Honda City');
+  await res.fill('input[name=colour]', 'White');
+  await res.click('text=Submit for approval');
+  await toast(res, 'approval');
+  await admin.goto(APP + '#/admin/vehicles');
+  await admin.click('[data-act=ok]');
+  await toast(admin, 'Vehicle approved');
+  await res.goto(APP + '#/passes');
+  await res.click('[data-act=new]');
+  await res.fill('input[name=guest_name]', 'Meena Aunty');
+  await res.fill('input[name=plate]', 'KA01XY9999');
+  await res.click('text=Create pass');
+  const code = (await res.textContent('.code-lg')).replace(/\s/g, '');
+  assert.match(code, /^\d{6}$/);
+  await res.shot('04-guest-pass');
+  await res.click('.sheet-x');
+  await res.goto(APP + '#/vehicles');
+  await res.waitForSelector('text=QR sticker');
+  await res.shot('05-vehicles');
+
+  // --- guard: resident car in by last 4 digits
+  await guard.click('text=Check again');
+  await guard.waitForSelector('#gq');
+  await guard.waitForTimeout(800); // vehicle cache refresh
+  await guard.reload(); await guard.waitForSelector('#gq');
+  await guard.fill('#gq', '1234');
+  await guard.waitForSelector('.hit');
+  await guard.shot('06-guard-plate-search');
+  await guard.click('.hit [data-dir=in]');
+  await toast(guard, 'IN · MH12AB1234');
+  assert.equal(sql(`select count(*) from gate_log where plate='MH12AB1234' and status='inside'`), '1');
+
+  // --- guard: guest pass
+  await guard.fill('#gq', code);
+  await guard.click('[data-act=pass]');
+  await toast(guard, 'Pass OK');
+
+  // --- guard: delivery needs resident approval (realtime)
+  await res.goto(APP + '#/home');
+  await res.waitForSelector('text=Invite guest');
+  await guard.click('[data-kind=delivery]');
+  await guard.fill('.sheet input[name=flat]', `${tower}-101`);
+  await guard.click('.sheet [data-v=Swiggy]');
+  await guard.shot('07-guard-visitor-form');
+  await guard.click('text=Ask resident for approval');
+  await toast(guard, 'for approval');
+  await res.waitForSelector('.waiting', { timeout: 10000 });
+  await res.shot('02-resident-home-approval');
+  await res.click('.waiting [data-act=allow]');
+  await toast(res, 'Visitor allowed');
+  await toast(guard, 'ALLOWED');
+  await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
+  await guard.shot('03-guard-gate');
+
+  // --- inside now + exit
+  await guard.goto(APP + '#/inside');
+  await guard.waitForSelector('text=Swiggy');
+  await guard.shot('08-guard-inside');
+  await guard.click('.row:has-text("Swiggy") [data-act=exit]');
+  await guard.waitForSelector('text=Meena Aunty');
+  assert.equal(sql(`select status from gate_log where name='Swiggy' and flat_id=(select id from flats where tower='${tower}' and number='101')`), 'out');
+
+  // --- SOS reaches the guard
+  await res.click('[data-act=sos]');
+  await res.click('text=Send SOS now');
+  await toast(res, 'SOS sent');
+  await guard.waitForSelector('.sos-banner', { timeout: 10000 });
+  await guard.shot('09-guard-sos');
+  await guard.click('.sos-banner [data-act=resolve]');
+  await guard.waitForSelector('.sos-banner', { state: 'detached' });
+
+  // --- bills: generate, resident pays by UPI + UTR, treasurer confirms
+  await admin.goto(APP + '#/admin/bills');
+  await admin.fill('#gen input[name=rate]', '3');
+  await admin.fill('#gen input[name=fixed]', '500');
+  await admin.click('#gen button[type=submit]');
+  await toast(admin, 'bills created');
+  await res.goto(APP + '#/bills');
+  await res.waitForSelector('text=₹3,500');
+  await res.click('[data-act=pay]');
+  assert.match(await res.getAttribute('.sheet a.btn.primary', 'href'), /^upi:\/\/pay\?pa=greenmeadows%40okhdfcbank.*am=3500\.00/);
+  await res.shot('11-pay-upi');
+  await res.fill('.sheet input[name=utr]', '412345678901');
+  await res.click('text=send for confirmation');
+  await toast(res, 'treasurer will confirm');
+  await res.shot('12-bills');
+  await admin.reload();
+  await admin.click('text=Received');
+  await toast(admin, 'Marked as paid');
+  assert.equal(sql(`select status from bills b join flats f on f.id=b.flat_id where f.tower='${tower}' and f.number='101'`), 'paid');
+
+  // --- notice + complaint + directory
+  await admin.goto(APP + '#/notices');
+  await admin.click('[data-act=new]');
+  await admin.fill('.sheet input[name=title]', 'Water tank cleaning on Sunday');
+  await admin.fill('.sheet textarea', 'Water supply will be off from 10 AM to 2 PM.');
+  await admin.click('text=Post & notify everyone');
+  await toast(admin, 'Notice posted');
+  await res.goto(APP + '#/complaints');
+  await res.click('[data-act=new]');
+  await res.fill('.sheet textarea', 'Lift in tower stuck on 2nd floor');
+  await res.selectOption('.sheet select', 'Lift');
+  await res.click('.sheet >> text=Submit');
+  await toast(res, 'Complaint registered');
+  await res.goto(APP + '#/directory');
+  await res.waitForSelector('text=Gopal Guard');
+  await guard.goto(APP + '#/log');
+  await guard.waitForSelector('text=MH12AB1234');
+  await guard.shot('13-guard-log');
+  await res.goto(APP + '#/home'); await res.waitForSelector('text=Water tank');
+  await res.shot('02b-resident-home');
+
+  // --- offline: resident car out with no internet, syncs when back
+  await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
+  await guard.context().setOffline(true);
+  await guard.fill('#gq', 'AB1234');
+  await guard.click('.hit [data-dir=out]');
+  await toast(guard, 'Saved offline');
+  await guard.context().setOffline(false);
+  await guard.evaluate(() => window.dispatchEvent(new Event('online')));
+  for (let i = 0; i < 20 && sql(`select count(*) from gate_log where plate='MH12AB1234' and status='inside'`) !== '0'; i++) await guard.waitForTimeout(250);
+  assert.equal(sql(`select count(*) from gate_log where plate='MH12AB1234' and status='inside'`), '0', 'offline exit synced');
+
+  await browser.close();
+  if (errors.length) { console.error('Browser errors:\n' + errors.join('\n')); process.exit(1); }
+  console.log('E2E PASSED');
+})().catch(async (e) => { console.error(e); console.error(errors.join('\n')); process.exit(1); });
