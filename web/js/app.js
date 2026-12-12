@@ -5,13 +5,14 @@ import * as G from './gate.js';
 import * as C from './community.js';
 import { admin } from './admin.js';
 import { attendance } from './attendance.js';
+import { invoices } from './accounts.js';
 
 const app = document.getElementById('app');
 const routes = {
   home: R.home, passes: R.passes, vehicles: R.vehicles, bills: R.bills,
   gate: G.gate, inside: G.inside, log: G.log,
   notices: C.notices, complaints: C.complaints, directory: C.directory, profile: C.profile, more: C.more,
-  admin, attendance,
+  admin, attendance, invoices,
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

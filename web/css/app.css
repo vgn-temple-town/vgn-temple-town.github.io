@@ -226,3 +226,5 @@ textarea { resize: vertical; }
 .duty { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .duty .big-num { font-size: 1.8rem; }
 .duty.on { border: 2px solid var(--ok); }
+.avatar.ok-bg { background: var(--ok-soft); color: var(--ok); } .avatar.bad-bg { background: var(--bad-soft); color: var(--bad); }
+.pick { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }

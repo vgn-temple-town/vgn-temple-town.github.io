@@ -171,8 +171,10 @@ export async function compress(file, max = 480) {
 }
 export async function uploadPhoto(file, folder, flatId) {
   if (!file || !file.size) return null;
-  const path = `${folder}/${flatId ?? 'none'}/${crypto.randomUUID()}.jpg`;
-  await q(sb.storage.from('photos').upload(path, await compress(file), { contentType: 'image/jpeg' }));
+  const pdf = file.type === 'application/pdf'; // invoices only; storage rules allow PDFs up to 2 MB
+  if (pdf && file.size > 2097152) { toast('PDF is too big (max 2 MB). Take a photo of it instead.', 'bad'); throw new Error('file too big'); }
+  const path = `${folder}/${flatId ?? 'none'}/${crypto.randomUUID()}.${pdf ? 'pdf' : 'jpg'}`;
+  await q(sb.storage.from('photos').upload(path, pdf ? file : await compress(file), { contentType: pdf ? 'application/pdf' : 'image/jpeg' }));
   return path;
 }
 const urlCache = {};

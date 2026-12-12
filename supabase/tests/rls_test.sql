@@ -1,7 +1,7 @@
 -- Security self-check. Run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
 -- Everything runs in a transaction and is rolled back.
 begin;
-truncate attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
+truncate invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
 delete from auth.users;
 
 -- act as a signed-in user
@@ -226,6 +226,79 @@ begin
   assert not (select active from workers where id = hk), 'ex-staff deactivated';
 
   raise notice 'ALL REGISTRY / ATTENDANCE CHECKS PASSED';
+end $$;
+
+-- invoices and cheques
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-000000000010', 'ec1@x'), ('00000000-0000-0000-0000-000000000011', 'ec2@x'), ('00000000-0000-0000-0000-000000000012', 'tr@x');
+insert into members (id, name, role, status) values
+  ('00000000-0000-0000-0000-000000000010', 'EC1', 'committee', 'approved'),
+  ('00000000-0000-0000-0000-000000000011', 'EC2', 'committee', 'approved'),
+  ('00000000-0000-0000-0000-000000000012', 'Treasurer', 'treasurer', 'approved');
+
+do $$
+declare i1 bigint; i2 bigint; i3 bigint; c bigint;
+begin
+  -- treasurer adds invoices
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000012');
+  insert into invoices (vendor, invoice_no, amount, category, file) values ('Otis Lifts', 'INV-1', 12000, 'Lift AMC', 'invoices/none/a.pdf') returning id into i1;
+  insert into invoices (vendor, invoice_no, amount, category) values ('Otis Lifts', 'INV-2', 3000, 'Lift AMC') returning id into i2;
+  insert into invoices (vendor, invoice_no, amount, category) values ('Green Clean', 'G-9', 50000, 'Housekeeping') returning id into i3;
+  assert pg_temp.fails($q$insert into invoices (vendor, invoice_no, amount, category) values ('otis lifts', 'INV-1', 1, 'x')$q$), 'duplicate invoice blocked';
+  assert pg_temp.fails($q$insert into invoices (vendor, amount, category, status) values ('X', 1, 'x', 'approved')$q$), 'cannot add as approved';
+  assert pg_temp.fails(format('select review_invoice(%s, true, null)', i1)), 'treasurer cannot approve';
+  assert pg_temp.fails(format('select issue_cheque(array[%s], %L, %L, current_date, null)', i1, '100001', 'SBI')), 'no cheque before approval';
+  assert pg_temp.fails(format('update invoices set status = %L where id = %s', 'approved', i1)), 'status cannot be set directly';
+  perform pg_temp.as_root();
+
+  -- residents, guards and staff see nothing
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from invoices) = 0 and (select count(*) from cheques) = 0, 'resident sees no invoices';
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert (select count(*) from invoices) = 0, 'guard sees no invoices';
+  perform pg_temp.as_root();
+
+  -- two EC approvals needed
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000010');
+  assert review_invoice(i1, true, null) = 'pending', 'one approval is not enough';
+  assert review_invoice(i2, true, null) = 'pending', 'i2 first approval';
+  assert pg_temp.fails(format('select review_invoice(%s, false, null)', i3)), 'reject needs a reason';
+  assert review_invoice(i3, false, 'Rate too high') = 'rejected', 'rejected';
+  perform pg_temp.as_root();
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000011');
+  assert review_invoice(i1, true, 'ok') = 'approved', 'second approval approves';
+  assert review_invoice(i2, true, null) = 'approved', 'i2 approved';
+  assert pg_temp.fails(format('select review_invoice(%s, true, null)', i3)), 'cannot approve a rejected invoice';
+  insert into invoices (vendor, amount, category) values ('Self', 10, 'Other') returning id into c;
+  assert pg_temp.fails(format('select review_invoice(%s, true, null)', c)), 'cannot approve own invoice';
+  perform pg_temp.as_root();
+
+  -- approved invoices are locked
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000012');
+  update invoices set amount = 99999 where id = i1;
+  perform pg_temp.as_root();
+  assert (select amount from invoices where id = i1) = 12000, 'approved invoice cannot be edited';
+
+  -- treasurer records the cheque for both Otis invoices
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000012');
+  assert pg_temp.fails(format('select issue_cheque(array[%s, %s], %L, %L, current_date, null)', i1, i3, '100001', 'SBI')), 'rejected invoice cannot be paid';
+  c := issue_cheque(array[i1, i2], '100001', 'SBI', current_date, 'President, Treasurer');
+  assert (select amount from cheques where id = c) = 15000, 'cheque amount = invoice total';
+  assert (select count(*) from invoices where cheque_id = c and status = 'paid') = 2, 'invoices tagged';
+  assert pg_temp.fails(format('select issue_cheque(array[%s], %L, %L, current_date, null)', i1, '100002', 'SBI')), 'cannot pay twice';
+  perform set_cheque_status(c, 'cancelled');
+  assert (select count(*) from invoices where status = 'approved' and cheque_id is null) = 2, 'cancel frees invoices';
+  assert pg_temp.fails(format('select issue_cheque(array[%s], %L, %L, current_date, null)', i1, '100001', 'sbi')), 'cheque number cannot be reused';
+  c := issue_cheque(array[i1, i2], '100002', 'SBI', current_date, null);
+  perform set_cheque_status(c, 'cleared');
+  assert (select status from cheques where id = c) = 'cleared', 'cleared';
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000010');
+  assert pg_temp.fails(format('select set_cheque_status(%s, %L)', c, 'cancelled')), 'EC cannot change cheques';
+  perform pg_temp.as_root();
+
+  raise notice 'ALL INVOICE / CHEQUE CHECKS PASSED';
 end $$;
 
 rollback;

@@ -1,6 +1,6 @@
 // Sends web-push notifications. Called by the app right after it creates
 // a visitor entry, an SOS, a notice, or when the treasurer sends reminders.
-// Body: { type: 'entry' | 'sos' | 'notice' | 'bills', id?: number }
+// Body: { type: 'entry' | 'sos' | 'notice' | 'bills' | 'invoice', id?: number }
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
 
   const { type, id } = await req.json();
   // recipients: push_subs joined to approved members, narrowed per type
-  let q = db.from("push_subs").select("endpoint, sub, members!inner(status, role, flat_id)").eq("members.status", "approved");
+  let q = db.from("push_subs").select("endpoint, sub, member_id, members!inner(status, role, flat_id)").eq("members.status", "approved");
   let msg: { title: string; body: string; url: string };
 
   if (type === "entry") {
@@ -57,6 +57,12 @@ Deno.serve(async (req) => {
     if (!flats.length) return reply({ sent: 0 });
     q = q.in("members.flat_id", flats);
     msg = { title: "Maintenance due", body: "You have an unpaid maintenance bill. Tap to pay by UPI.", url: "#/bills" };
+  } else if (type === "invoice") {
+    if (!["admin", "committee", "treasurer"].includes(me.role)) return reply({ error: "Not allowed" }, 403);
+    const { data: inv } = await db.from("invoices").select("vendor, amount, created_by").eq("id", id).single();
+    if (inv?.created_by !== user.id) return reply({ error: "Not allowed" }, 403);
+    q = q.in("members.role", ["admin", "committee"]).neq("member_id", user.id);
+    msg = { title: "Invoice to approve", body: `${inv.vendor} · ₹${Number(inv.amount).toLocaleString("en-IN")} needs your approval`, url: "#/invoices/review" };
   } else {
     return reply({ error: "Unknown type" }, 400);
   }

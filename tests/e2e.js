@@ -60,7 +60,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   const stamp = Date.now();
   const mail = (n) => `${n}${stamp}@test.local`;
   // local test database only: start empty
-  sql('truncate attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
+  sql('truncate invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
   const browser = await chromium.launch();
   const admin = await phone(browser, 'admin');
   const res = await phone(browser, 'resident');
@@ -296,6 +296,48 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await res.waitForSelector('text=Lakshmi');
   await res.waitForFunction(() => document.querySelector('#drows img.avatar')?.src.startsWith('http'));
   await res.shot('18-directory-teams');
+
+  // --- invoices: admin adds, another EC member approves, admin records the signed cheque
+  sql(`update settings set invoice_approvals = 1; update members set role = 'committee' where name = 'Ravi Resident'`);
+  await admin.goto(APP + '#/invoices');
+  await admin.click('[data-act=add]');
+  await admin.fill('.sheet input[name=vendor]', 'Otis Lifts');
+  await admin.fill('.sheet input[name=invoice_no]', 'OT-77');
+  await admin.fill('.sheet input[name=amount]', '18500');
+  await admin.selectOption('.sheet select[name=category]', 'Lift AMC');
+  await admin.setInputFiles('.sheet input[name=file]', { name: 'inv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+  await admin.click('.sheet button[type=submit]');
+  await toast(admin, 'Sent to EC members');
+  await admin.click('#pane >> text=Otis Lifts');
+  await admin.waitForSelector('text=You added this invoice');
+  await admin.click('.sheet-x');
+  assert.match(sql(`select file from invoices where invoice_no='OT-77'`), /^invoices\/.*\.pdf$/);
+
+  await res.goto(APP + '#/invoices'); await res.reload();
+  await res.click('#pane >> text=Otis Lifts');
+  await res.waitForFunction(() => document.querySelector('#pdf')?.href.startsWith('http'));
+  await res.shot('19-invoice-approve');
+  await res.click('.sheet >> text=Approve');
+  await toast(res, 'Approved');
+
+  await admin.goto(APP + '#/invoices/pay'); await admin.reload();
+  await admin.check('.pick');
+  await admin.click('text=Record cheque for selected');
+  await admin.fill('.sheet input[name=no]', '004512');
+  await admin.fill('.sheet input[name=bank]', 'SBI');
+  await admin.fill('.sheet input[name=sign]', 'President, Treasurer');
+  await admin.shot('20-record-cheque');
+  await admin.click('.sheet >> text=Save cheque');
+  await toast(admin, 'Cheque saved');
+  await admin.goto(APP + '#/invoices/cheques');
+  await admin.click('text=Otis Lifts');
+  await admin.click('.sheet >> text=Cleared by bank');
+  await toast(admin, 'Marked cleared');
+  assert.equal(sql(`select c.cheque_no || ' ' || c.status || ' ' || i.status from invoices i join cheques c on c.id = i.cheque_id`), '004512 cleared paid');
+  await admin.goto(APP + '#/invoices/history');
+  await admin.waitForSelector('#pane >> text=Cheque 004512');
+  await admin.shot('21-invoice-history');
+  sql(`update members set role = 'resident' where name = 'Ravi Resident'`);
 
   // --- offline: resident car out with no internet, syncs when back
   await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
