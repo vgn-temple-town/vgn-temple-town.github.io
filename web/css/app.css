@@ -214,3 +214,15 @@ textarea { resize: vertical; }
   body.printing .sheet-back { position: static; background: none; } body.printing .sheet { box-shadow: none; max-height: none; animation: none; }
   body.printing .sticker { width: 8cm; margin: 0 auto; }
 }
+
+/* ---------- photos, staff, attendance */
+.me-btn { overflow: hidden; } .me-btn img { width: 40px; height: 40px; display: block; object-fit: cover; }
+.profile-photo { display: flex; align-items: center; gap: 14px; cursor: pointer; }
+.profile-photo img, .profile-photo .avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: var(--soft); }
+.profile-photo input { display: none; }
+.center > .avatar { width: 88px; height: 88px; margin: 0 auto 6px; font-size: 1.8rem; }
+.stat.warn b { color: var(--warn); }
+.faded { opacity: .55; }
+.duty { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.duty .big-num { font-size: 1.8rem; }
+.duty.on { border: 2px solid var(--ok); }

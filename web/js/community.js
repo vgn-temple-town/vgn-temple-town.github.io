@@ -1,11 +1,12 @@
 // Shared screens: More menu, notices, complaints, directory, profile, push setup.
-import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard, isWorker, roleLabel, DEPTS } from './core.js';
+import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard, isWorker, roleLabel, DEPTS, TEAMS, avatar, loadPhotos } from './core.js';
 
 export function more(el) {
   const items = [
     ['notices', 'megaphone', 'Notices', 'Announcements from the committee'],
     ...(!['guard', 'staff'].includes(S.me.role) ? [['complaints', 'wrench', 'Complaints', 'Raise and track issues']] : []),
     ['directory', 'users', 'Directory', 'Find neighbours and staff'],
+    ...(['admin', 'committee', 'guard', 'staff'].includes(S.me.role) ? [['attendance', 'clock', 'Staff attendance', 'Check in, on duty now, timesheets']] : []),
     ['profile', 'user', 'Profile & settings', 'Notifications, privacy, sign out'],
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['admin', 'cog', 'Admin panel', 'Members, flats, vehicles, bills, settings']] : []),
   ];
@@ -92,17 +93,32 @@ export async function complaints(el, filter = 'active') {
 
 // ---------------------------------------------------------------- directory
 
-export async function directory(el) {
-  const all = await q(sb.from('directory').select('*').order('tower', { nullsFirst: true }).order('number'));
-  el.innerHTML = html`<h2>Directory</h2><div class="card filters"><input id="dq" type="search" placeholder="Search name or flat (A-101)"></div><div class="card list" id="drows"></div>`;
+const DIR_TABS = { residents: 'Residents', ec: 'EC Members', ...TEAMS };
+
+export async function directory(el, tab = 'residents') {
+  const [people, staff] = await Promise.all([
+    q(sb.from('directory').select('*').order('tower', { nullsFirst: true }).order('number')),
+    q(sb.from('team_directory').select('*').order('name')),
+  ]);
+  const groups = {
+    residents: people.filter((m) => m.flat_id),
+    ec: people.filter((m) => ['admin', 'committee'].includes(m.role)),
+    ...Object.fromEntries(Object.keys(TEAMS).map((t) => [t, staff.filter((w) => w.team === t)])),
+  };
+  const tabs = Object.keys(DIR_TABS).filter((t) => t === 'residents' || groups[t].length);
+  if (!tabs.includes(tab)) tab = 'residents';
+  el.innerHTML = html`<h2>Directory</h2>
+    <div class="pills scroll">${tabs.map((t) => html`<a href="#/directory/${t}" class="${t === tab ? 'on' : ''}">${DIR_TABS[t]} <span class="count">${groups[t].length}</span></a>`)}</div>
+    <div class="card filters"><input id="dq" type="search" placeholder="${tab === 'residents' ? 'Search name or flat (A-101)' : 'Search name'}"></div><div class="card list" id="drows"></div>`;
   const rows = el.querySelector('#drows');
   const draw = () => {
     const t = el.querySelector('#dq').value.trim().toLowerCase();
-    const list = all.filter((m) => !t || m.name.toLowerCase().includes(t) || `${m.tower}-${m.number}`.toLowerCase().includes(t)).slice(0, 100);
+    const list = groups[tab].filter((m) => !t || m.name.toLowerCase().includes(t) || `${m.tower}-${m.number}`.toLowerCase().includes(t)).slice(0, 150);
     rows.innerHTML = list.length ? html`${list.map((m) => html`<div class="row">
-      <div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>
-      <div class="grow"><div class="title">${m.name}</div><div class="sub">${m.tower ? `${m.tower}-${m.number}` : ''} ${m.tower ? (m.is_owner ? '· Owner' : '· Tenant') : ''} ${m.role !== 'resident' ? chip(roleLabel(m), 'brand') : ''}</div></div>
+      ${avatar(m)}
+      <div class="grow"><div class="title">${m.name}</div><div class="sub">${m.team ? TEAMS[m.team] : html`${m.tower ? `${m.tower}-${m.number}` : ''} ${m.tower ? (m.is_owner ? '· Owner' : '· Tenant') : ''} ${m.role !== 'resident' ? chip(roleLabel(m), 'brand') : ''}`}</div></div>
       ${m.phone ? html`<a class="btn ghost icon-btn" href="tel:${m.phone}" aria-label="Call ${m.name}">${icon('phone')}</a>` : ''}</div>`)}` : html`${empty('users', 'No one found')}`;
+    loadPhotos(rows);
   };
   el.querySelector('#dq').oninput = draw;
   draw();
@@ -125,6 +141,8 @@ export function profile(el) {
   const m = S.me;
   el.innerHTML = html`<h2>Profile</h2>
     <form class="card stack" id="pf">
+      <label class="profile-photo">${m.photo ? html`<img data-photo="${m.photo}" alt="Your photo">` : html`<div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>`}
+        <input type="file" name="photo" accept="image/*" capture="user"><span class="btn ghost small">${m.photo ? 'Change photo' : 'Add your photo'}</span></label>
       <label class="field"><span>Name</span><input name="name" value="${m.name}" required></label>
       <label class="field"><span>Mobile</span><input name="phone" type="tel" value="${m.phone || ''}"></label>
       <label class="check"><input type="checkbox" name="show_phone" ${m.show_phone ? 'checked' : ''}> Show my number to neighbours in the directory</label>
@@ -137,7 +155,16 @@ export function profile(el) {
       <div class="row"><div class="avatar">${icon('home')}</div><div class="grow"><div class="title">Install the app</div><div class="sub">Android: browser menu → "Install app". iPhone: Share → "Add to Home Screen".</div></div></div>
       <button class="row danger-text" data-act="out"><div class="avatar">${icon('out')}</div><div class="grow"><div class="title">Sign out</div></div></button>
     </div>`;
-  onSubmit(el.querySelector('#pf'), async (v) => {
+  const pf = el.querySelector('#pf');
+  pf.photo.onchange = async () => {
+    // shortcut: the old photo file stays in storage (~20 KB each); clean up if storage ever runs short
+    const photo = await uploadPhoto(pf.photo.files[0], 'avatars', m.flat_id);
+    S.me = await q(sb.from('members').update({ photo }).eq('id', m.id).select('*, flats(tower, number)').single());
+    toast('Photo saved', 'ok'); profile(el); loadPhotos(el);
+    const top = document.querySelector('.me-btn');
+    if (top) { top.innerHTML = html`<img data-photo="${photo}" alt="">`; loadPhotos(top.parentNode); }
+  };
+  onSubmit(pf, async (v) => {
     const row = await q(sb.from('members').update({ name: v.name.trim(), phone: v.phone.trim() || null, show_phone: !!v.show_phone }).eq('id', m.id).select('*, flats(tower, number)').single());
     S.me = row; toast('Saved', 'ok');
   });

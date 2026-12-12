@@ -17,6 +17,8 @@ A free community app for a gated society: visitor approvals, vehicle entry/exit,
 | **Admin** | Approve members and assign roles (resident, guard, committee, treasurer, admin). Create flats in bulk. Approve vehicles. Generate monthly bills (sq. ft × rate + fixed), confirm UPI payments, track dues, send reminders, export. Manage the blacklist. Settings: society name, UPI ID, vehicle limit, overstay time. |
 | **EC Member / Treasurer** | EC Member (committee): vehicles, blacklist, notices, complaints. Treasurer: bills. |
 | **Staff** (Housekeeping, STP, MST) | See and update only the complaints routed to their department: Cleaning → Housekeeping, Water supply → STP, Plumbing / Electrical / Lift → MST. No access to gate, bills or vehicles. |
+| **Everyone** | Profile photo. Directory in team tabs: Residents, EC Members, Security, Housekeeping, STP, MST. |
+| **Staff attendance** | Admin keeps a **staff registry** (Admin → Staff), including staff without a phone: photo, team, shift, ID proof no., joining date. Security / Staff app users are added automatically. Admin creates **duty posts** and prints their QR. Staff with the app check in/out by scanning the post QR and taking a selfie; Security marks staff without phones. Live board (on duty, late, not in yet) for Security, EC and admin; monthly timesheet with CSV export for EC and admin. |
 | **Super Admin** | The society owner. Only the Super Admin can add or remove admins, and nobody can change the Super Admin from the app. Set from SQL only. |
 
 Notifications: a visitor at the gate goes to that flat, an SOS goes to guards and the committee, new notices go to everyone, and payment reminders go to flats with unpaid bills.
@@ -33,7 +35,7 @@ Use Chrome on Android or Safari on iPhone. Open each site in **desktop mode** if
 
 ### 2. Create the free database
 1. Sign up at **supabase.com** (use "Continue with GitHub") and create a **New project**: Free plan, region **Mumbai (ap-south-1)**. Save the database password somewhere safe.
-2. Open **SQL Editor → New query**. Paste the entire file `supabase/migrations/20261212000000_phase1.sql` (open it on GitHub, tap "Raw", select all, copy) and tap **Run**. It should say "Success". Then do the same with `supabase/migrations/20261213000000_staff_superadmin.sql`.
+2. Open **SQL Editor → New query**. Paste the entire file `supabase/migrations/20261212000000_phase1.sql` (open it on GitHub, tap "Raw", select all, copy) and tap **Run**. It should say "Success". Then do the same, in order, with `supabase/migrations/20261213000000_staff_superadmin.sql` and `supabase/migrations/20261214000000_registry_attendance.sql`.
 3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key.
 
 ### 3. Publish the app

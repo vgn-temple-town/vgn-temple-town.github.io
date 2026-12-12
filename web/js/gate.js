@@ -1,7 +1,7 @@
 // Guard screens: gate (vehicles, passes, visitors), inside now, log.
 // Vehicle list and flats are cached on the phone so plate search is instant
 // and resident in/out still works with no internet (queued, synced later).
-import { sb, S, html, icon, toast, sheet, on, q, onSubmit, onLive, entryRow, plate, flatLabel, flatById, ago, fmtDT, chip, empty, notify, uploadPhoto, normPlate, isNetErr, friendly, downloadCsv, loadPhotos, KINDS } from './core.js';
+import { sb, S, html, icon, toast, sheet, on, q, onSubmit, onLive, entryRow, plate, flatLabel, flatById, ago, fmtDT, chip, empty, notify, uploadPhoto, normPlate, isNetErr, friendly, downloadCsv, loadPhotos, KINDS, scan } from './core.js';
 
 const gateName = () => localStorage.getItem('gate') || 'Main Gate';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -154,24 +154,6 @@ async function callFlat(flatId) {
   const people = await q(sb.from('directory').select('name, phone').eq('flat_id', flatId));
   sheet(html`<h2>Call ${flatLabel(flatById(flatId))}</h2><div class="list">${people.filter((m) => m.phone).map((m) => html`<a class="row" href="tel:${m.phone}"><div class="avatar">${icon('phone')}</div><div class="grow"><div class="title">${m.name}</div><div class="sub">${m.phone}</div></div></a>`)}
     ${people.some((m) => m.phone) ? '' : empty('phone', 'No phone number on file')}</div>`);
-}
-
-// QR scanning uses the browser's built-in BarcodeDetector (Android Chrome).
-async function scan(found) {
-  let stream, timer;
-  const p = sheet(html`<h2>Scan QR</h2><video class="scanner" playsinline muted></video><p class="muted small center">Point at the vehicle sticker or guest pass</p>`,
-    { onClose: () => { clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); } });
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-  } catch { p.close(); return toast('Camera not available', 'bad'); }
-  const video = p.querySelector('video');
-  video.srcObject = stream;
-  await video.play();
-  const det = new BarcodeDetector({ formats: ['qr_code'] });
-  timer = setInterval(async () => {
-    const [code] = await det.detect(video).catch(() => []);
-    if (code) { navigator.vibrate?.(60); p.close(); found(code.rawValue); }
-  }, 300);
 }
 
 // ---------------------------------------------------------------- inside now

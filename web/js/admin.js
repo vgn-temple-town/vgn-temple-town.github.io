@@ -1,9 +1,10 @@
-// Admin panel: members, flats, vehicles, bills & payments, blacklist, settings.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel } from './core.js';
+// Admin panel: members, staff registry, flats, vehicles, bills & payments, blacklist, settings.
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos } from './core.js';
 import { monthName } from './resident.js';
 
 const TABS = {
   members: ['Members', ['admin']],
+  staff: ['Staff', ['admin']],
   flats: ['Flats', ['admin']],
   vehicles: ['Vehicles', ['admin', 'committee']],
   bills: ['Bills', ['admin', 'treasurer']],
@@ -17,7 +18,7 @@ export async function admin(el, tab) {
   if (!mine.includes(tab)) tab = mine[0];
   el.innerHTML = html`<h2>Admin</h2><div class="pills scroll">${mine.map((t) => html`<a href="#/admin/${t}" class="${t === tab ? 'on' : ''}">${TABS[t][0]}</a>`)}</div><div id="pane"></div>`;
   const pane = el.querySelector('#pane');
-  await { members, flats, vehicles, bills, blacklist, settings }[tab](pane);
+  await { members, staff, flats, vehicles, bills, blacklist, settings }[tab](pane);
 }
 
 // ---------------------------------------------------------------- members
@@ -30,21 +31,28 @@ async function members(el) {
   const draw = (t = '') => {
     const rest = list.filter((m) => m.status !== 'pending' && (!t || `${m.name} ${m.email} ${m.flats ? flatLabel(m.flats) : ''}`.toLowerCase().includes(t)));
     el.querySelector('#mrows').innerHTML = html`${rest.slice(0, 150).map(memberRow)}`;
+    loadPhotos(el);
   };
   const memberRow = (m) => html`<div class="row" data-act="edit" data-id="${m.id}">
-    <div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>
+    ${avatar(m)}
     <div class="grow"><div class="title">${m.name} <span class="muted">· ${m.flats ? flatLabel(m.flats) : 'no flat'}</span></div>
       <div class="sub">${m.email || ''} ${m.phone ? `· ${m.phone}` : ''} · ${m.is_owner ? 'Owner' : 'Tenant'}</div></div>
     <div class="end">${chip(roleLabel(m), m.role === 'resident' ? '' : 'brand')}${m.status === 'rejected' ? chip('Rejected', 'bad') : ''}</div></div>`;
   el.innerHTML = html`
     <h3 class="section">Waiting for approval <span class="count">${pending.length}</span></h3>
     <div class="card list">${pending.length ? pending.map(memberRow) : empty('check', 'No pending requests')}</div>
-    <h3 class="section">All members · ${list.length - pending.length}</h3>
+    <div class="page-head"><h3 class="section">All members · ${list.length - pending.length}</h3><button class="btn ghost small" data-act="csv">Export</button></div>
     <div class="card filters"><input id="mq" type="search" placeholder="Search name, email, flat"></div>
     <div class="card list" id="mrows"></div>`;
   el.querySelector('#mq').oninput = (e) => draw(e.target.value.trim().toLowerCase());
   draw();
   on(el, {
+    csv: async () => {
+      const cars = await q(sb.from('vehicles').select('flat_id, plate').eq('status', 'approved'));
+      downloadCsv('members.csv', [['Flat', 'Name', 'Owner/Tenant', 'Phone', 'Email', 'Role', 'Status', 'Vehicles', 'Joined'],
+        ...list.map((m) => [m.flats ? flatLabel(m.flats) : '', m.name, m.flat_id ? (m.is_owner ? 'Owner' : 'Tenant') : '', m.phone, m.email, roleLabel(m), m.status,
+          cars.filter((c) => c.flat_id && c.flat_id === m.flat_id).map((c) => c.plate).join(' '), fmtDate(m.created_at)])]);
+    },
     edit: ({ id }) => {
       const m = list.find((x) => x.id === id);
       if (m.is_super) return sheet(html`<h2>${m.name}</h2>${chip('Super Admin', 'brand')}<p class="muted">The Super Admin can't be changed from the app.</p>`);
@@ -72,6 +80,56 @@ async function members(el) {
           await q(sb.from('members').update({ status: 'rejected' }).eq('id', m.id));
           p.close(); members(el);
         },
+      });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- staff registry
+// Everyone who works here, with or without the app. Security / Staff app users are added automatically.
+
+async function staff(el) {
+  const list = await q(sb.from('workers').select('*, members(photo, email)').order('active', { ascending: false }).order('name'));
+  el.innerHTML = html`<div class="page-head"><h3 class="section">Staff registry · ${list.filter((w) => w.active).length}</h3>
+      <div class="mini-btns"><button class="btn ghost small" data-act="csv">Export</button><button class="btn primary small" data-act="edit">${icon('plus')}Add</button></div></div>
+    <p class="sub">Add housekeeping, security and other staff here, even if they don't use the app. People approved as Security or Staff in Members appear automatically.</p>
+    ${Object.entries(TEAMS).map(([t, label]) => {
+      const team = list.filter((w) => w.team === t);
+      return team.length ? html`<h3 class="section">${label} <span class="count">${team.filter((w) => w.active).length}</span></h3>
+        <div class="card list">${team.map((w) => html`<div class="row ${w.active ? '' : 'faded'}" data-act="edit" data-id="${w.id}">
+          ${avatar({ name: w.name, photo: w.photo || w.members?.photo })}
+          <div class="grow"><div class="title">${w.name}</div><div class="sub">${[w.phone, w.shift_start && `Shift ${w.shift_start.slice(0, 5)}–${(w.shift_end || '').slice(0, 5)}`, w.joined_on && `Since ${fmtDate(w.joined_on)}`].filter(Boolean).join(' · ')}</div></div>
+          <div class="end">${w.member_id ? chip('App', 'brand') : ''}${w.active ? '' : chip('Left', '')}</div></div>`)}</div>` : '';
+    })}
+    ${list.length ? '' : html`<div class="card">${empty('users', 'No staff added yet')}</div>`}`;
+  on(el, {
+    csv: () => downloadCsv('staff.csv', [['Name', 'Team', 'Phone', 'ID proof no.', 'Joined', 'Shift start', 'Shift end', 'Uses app', 'Active'],
+      ...list.map((w) => [w.name, TEAMS[w.team], w.phone, w.id_number, w.joined_on, w.shift_start, w.shift_end, w.member_id ? 'Yes' : 'No', w.active ? 'Yes' : 'No'])]),
+    edit: ({ id }) => {
+      const w = list.find((x) => x.id === Number(id)) || { active: true, team: 'housekeeping' };
+      const p = sheet(html`<h2>${w.id ? w.name : 'Add staff'}</h2><form class="stack">
+        <label class="profile-photo">${w.photo || w.members?.photo ? html`<img data-photo="${w.photo || w.members.photo}" alt="">` : html`<div class="avatar letter">${icon('user')}</div>`}
+          <input type="file" name="photo" accept="image/*" capture="environment"><span class="btn ghost small">Take photo</span></label>
+        <label class="field"><span>Name</span><input name="name" required value="${w.name || ''}"></label>
+        <div class="grid2"><label class="field"><span>Team</span><select name="team">${Object.entries(TEAMS).map(([k, t]) => html`<option value="${k}" ${k === w.team ? 'selected' : ''}>${t}</option>`)}</select></label>
+        <label class="field"><span>Mobile</span><input name="phone" type="tel" value="${w.phone || ''}"></label>
+        <label class="field"><span>Shift starts</span><input name="shift_start" type="time" value="${(w.shift_start || '').slice(0, 5)}"></label>
+        <label class="field"><span>Shift ends</span><input name="shift_end" type="time" value="${(w.shift_end || '').slice(0, 5)}"></label>
+        <label class="field"><span>Joined on</span><input name="joined_on" type="date" value="${w.joined_on || ''}"></label>
+        <label class="field"><span>ID proof no.</span><input name="id_number" value="${w.id_number || ''}" placeholder="Admins only"></label></div>
+        ${w.member_id ? html`<p class="sub">Uses the app (${w.members?.email || ''}). Name and team follow their member account.</p>` : ''}
+        ${w.id ? html`<label class="check"><input type="checkbox" name="active" ${w.active ? 'checked' : ''}> Currently working here</label>` : ''}
+        <button class="btn primary big" type="submit">Save</button></form>`);
+      loadPhotos(p);
+      const form = p.querySelector('form');
+      form.photo.onchange = () => { p.querySelector('.profile-photo .btn').textContent = '✓ Photo added'; };
+      onSubmit(form, async (v) => {
+        const row = { name: v.name.trim(), team: v.team, phone: v.phone.trim() || null, shift_start: v.shift_start || null, shift_end: v.shift_end || null,
+          joined_on: v.joined_on || null, id_number: v.id_number.trim() || null, active: w.id ? !!v.active : true };
+        const photo = await uploadPhoto(form.photo.files[0], 'avatars');
+        if (photo) row.photo = photo;
+        await q(w.id ? sb.from('workers').update(row).eq('id', w.id) : sb.from('workers').insert(row));
+        p.close(); toast('Saved', 'ok'); staff(el).then(() => loadPhotos(el));
       });
     },
   });

@@ -14,6 +14,7 @@ export const isWorker = () => S.me?.role === 'staff';
 
 export const ROLE_LABEL = { admin: 'Admin', committee: 'EC Member', treasurer: 'Treasurer', guard: 'Security', resident: 'Resident', staff: 'Staff' };
 export const DEPTS = { housekeeping: 'Housekeeping', stp: 'STP', mst: 'MST' };
+export const TEAMS = { security: 'Security', housekeeping: 'Housekeeping', stp: 'STP', mst: 'MST', other: 'Other staff' };
 export const roleLabel = (m) => m.role === 'staff' ? (DEPTS[m.department] || 'Staff') : m.is_super ? 'Super Admin' : ROLE_LABEL[m.role] || m.role;
 
 // ---------- templating: html`` escapes every value unless wrapped in raw()
@@ -136,6 +137,7 @@ export function ago(t) {
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d`;
 }
+export const avatar = (p) => p.photo ? html`<img class="avatar letter" data-photo="${p.photo}" alt="">` : html`<div class="avatar letter">${p.name.slice(0, 1).toUpperCase()}</div>`;
 export const chip = (text, kind = '') => html`<span class="chip ${kind}">${text}</span>`;
 export const empty = (ic, text) => html`<div class="empty">${icon(ic)}<p>${text}</p></div>`;
 
@@ -212,6 +214,24 @@ export function onLive(name, fn) {
   cleanups.push(() => window.removeEventListener(name, h));
 }
 export function runCleanup() { cleanups.forEach((f) => f()); cleanups = []; }
+
+// QR scanning uses the browser's built-in BarcodeDetector (Android Chrome).
+export async function scan(found, hint = 'Point at the vehicle sticker or guest pass') {
+  let stream, timer;
+  const p = sheet(html`<h2>Scan QR</h2><video class="scanner" playsinline muted></video><p class="muted small center">${hint}</p>`,
+    { onClose: () => { clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); } });
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch { p.close(); return toast('Camera not available', 'bad'); }
+  const video = p.querySelector('video');
+  video.srcObject = stream;
+  await video.play();
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  timer = setInterval(async () => {
+    const [code] = await det.detect(video).catch(() => []);
+    if (code) { navigator.vibrate?.(60); p.close(); found(code.rawValue); }
+  }, 300);
+}
 
 export const flatOptions = (selected) => S.flats.map((f) => html`<option value="${f.id}" ${f.id === selected ? raw('selected') : ''}>${flatLabel(f)}</option>`);
 export const flatById = (id) => S.flats.find((f) => f.id === id);

@@ -4,13 +4,14 @@ import * as R from './resident.js';
 import * as G from './gate.js';
 import * as C from './community.js';
 import { admin } from './admin.js';
+import { attendance } from './attendance.js';
 
 const app = document.getElementById('app');
 const routes = {
   home: R.home, passes: R.passes, vehicles: R.vehicles, bills: R.bills,
   gate: G.gate, inside: G.inside, log: G.log,
   notices: C.notices, complaints: C.complaints, directory: C.directory, profile: C.profile, more: C.more,
-  admin,
+  admin, attendance,
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -123,7 +124,7 @@ function waiting() {
 const tabsFor = (role) => role === 'guard'
   ? [['gate', 'Gate', 'shield'], ['inside', 'Inside', 'users'], ['log', 'Log', 'list'], ['more', 'More', 'grid']]
   : role === 'staff'
-  ? [['complaints', 'My work', 'wrench'], ['notices', 'Notices', 'megaphone'], ['directory', 'Directory', 'users'], ['more', 'More', 'grid']]
+  ? [['complaints', 'My work', 'wrench'], ['attendance', 'Duty', 'clock'], ['directory', 'Directory', 'users'], ['more', 'More', 'grid']]
   : [['home', 'Home', 'home'], ['passes', 'Guests', 'ticket'], ['vehicles', 'Vehicles', 'car'], ['bills', 'Bills', 'rupee'], ['more', 'More', 'grid']];
 
 function shell() {
@@ -132,7 +133,7 @@ function shell() {
     <header class="top">
       <div><div class="society">${S.settings.society_name}</div>
       <div class="who">${S.me.name} · ${S.me.flats ? flatLabel(S.me.flats) : roleLabel(S.me)}</div></div>
-      <a href="#/profile" class="me-btn" aria-label="Profile">${S.me.name.slice(0, 1).toUpperCase()}</a>
+      <a href="#/profile" class="me-btn" aria-label="Profile">${S.me.photo ? html`<img data-photo="${S.me.photo}" alt="">` : S.me.name.slice(0, 1).toUpperCase()}</a>
     </header>
     <div id="offline" class="offline" hidden>You are offline · gate entries are saved and will sync</div>
     <div id="sos-bar"></div>
@@ -143,6 +144,7 @@ function shell() {
   addEventListener('online', net); addEventListener('offline', net); net();
   addEventListener('hashchange', route);
   if (isGuard()) refreshSos();
+  loadPhotos(app.querySelector('.top'));
 }
 
 async function route() {
@@ -151,7 +153,9 @@ async function route() {
   const r = routes[name] ? name : { guard: 'gate', staff: 'complaints' }[S.me.role] || 'home';
   const tab = tabsFor(S.me.role).some(([t]) => t === r) ? r : 'more';
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.r === tab));
-  const view = document.getElementById('view');
+  // each visit renders into its own box, so a slow earlier page can't overwrite this one
+  const view = document.createElement('div');
+  document.getElementById('view').replaceChildren(view);
   view.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div>';
   window.scrollTo(0, 0);
   try { await routes[r](view, arg); loadPhotos(view); } catch (e) {
@@ -173,6 +177,7 @@ function live() {
         navigator.vibrate?.(200);
       }
     })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, (p) => window.dispatchEvent(new CustomEvent('attendance', { detail: p })))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'sos' }, (p) => {
       if (isGuard()) refreshSos(p.eventType === 'INSERT');
     })

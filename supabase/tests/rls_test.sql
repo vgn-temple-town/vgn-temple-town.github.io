@@ -1,7 +1,7 @@
 -- Security self-check. Run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
 -- Everything runs in a transaction and is rolled back.
 begin;
-truncate gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
+truncate attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
 delete from auth.users;
 
 -- act as a signed-in user
@@ -173,6 +173,59 @@ begin
   perform pg_temp.as_root();
 
   raise notice 'ALL STAFF / SUPER ADMIN CHECKS PASSED';
+end $$;
+
+-- staff registry, team directory, attendance
+do $$
+declare g bigint; hk bigint; cleaner bigint; code text;
+begin
+  select id into g from workers where member_id = '00000000-0000-0000-0000-00000000000b';
+  select id into hk from workers where member_id = '00000000-0000-0000-0000-00000000000f';
+  assert g is not null and (select team from workers where id = g) = 'security', 'guard auto-added to registry';
+  assert (select team from workers where id = hk) = 'stp', 'department change follows to registry';
+  insert into workers (name, team, id_number, shift_start) values ('Lakshmi', 'housekeeping', 'XXXX1234', '08:00') returning id into cleaner;
+  insert into posts (name) values ('Main Gate') returning posts.code into code;
+
+  -- resident: sees staff list without ID numbers, nothing else
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from team_directory) = 4, 'residents see the staff list';
+  assert (select count(*) from workers) = 0 and (select count(*) from posts) = 0 and (select count(*) from attendance) = 0, 'residents see no registry, posts or attendance';
+  assert pg_temp.fails(format('select mark_attendance(%s, null, null)', cleaner)), 'resident cannot mark attendance';
+  assert pg_temp.fails($q$select mark_attendance(null, 'x', null)$q$), 'resident is not staff';
+  update members set photo = 'avatars/1/me.jpg' where id = auth.uid();
+  assert (select photo from directory where id = auth.uid()) = 'avatars/1/me.jpg', 'member sets own photo';
+  perform pg_temp.as_root();
+
+  -- staff with the app: self check-in needs the post QR
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+  assert pg_temp.fails($q$select mark_attendance(null, 'WRONG', null)$q$), 'self check-in needs a valid post code';
+  assert mark_attendance(null, lower(code), 'attendance/none/s.jpg') = 'in', 'staff checks in';
+  assert pg_temp.fails(format('select mark_attendance(null, %L, null)', code)), 'double scan blocked';
+  assert (select count(*) from attendance) = 1, 'staff sees own attendance only';
+  assert pg_temp.fails(format('select mark_attendance(%s, null, null)', cleaner)), 'staff cannot mark others';
+  assert pg_temp.fails($q$insert into attendance (worker_id) values (1)$q$), 'no direct inserts';
+  assert (select count(*) from workers) = 1, 'staff sees own registry row only';
+  perform pg_temp.as_root();
+
+  -- security marks a cleaner without a phone, and checks out
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert mark_attendance(cleaner, null, null) = 'in', 'guard marks cleaner in';
+  assert (select count(*) from attendance) = 2, 'guard sees all attendance';
+  update workers set team = 'mst';
+  assert (select team from workers where id = cleaner) = 'housekeeping', 'guard cannot edit registry';
+  perform pg_temp.as_root();
+  update attendance set in_at = now() - interval '9 hours' where worker_id = cleaner;
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert mark_attendance(cleaner, null, null) = 'out', 'guard marks cleaner out';
+  perform pg_temp.as_root();
+  assert (select out_at is not null from attendance where worker_id = cleaner), 'checked out';
+
+  -- leaving the staff role removes them from the list
+  perform set_config('request.jwt.claims', '', true);  -- as the SQL Editor
+  update members set role = 'resident' where id = '00000000-0000-0000-0000-00000000000f';
+  assert not (select active from workers where id = hk), 'ex-staff deactivated';
+
+  raise notice 'ALL REGISTRY / ATTENDANCE CHECKS PASSED';
 end $$;
 
 rollback;

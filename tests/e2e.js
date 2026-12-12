@@ -1,6 +1,6 @@
 // End-to-end smoke test against a LOCAL Supabase (npx supabase start) and
 // the app served at http://127.0.0.1:8080 (python3 -m http.server 8080 -d web).
-// Three phones: admin, resident, guard. Run: node tests/e2e.js [screenshot-dir]
+// Four phones: admin, resident, guard, MST staff. Run: node tests/e2e.js [screenshot-dir]
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const assert = require('assert');
@@ -60,7 +60,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   const stamp = Date.now();
   const mail = (n) => `${n}${stamp}@test.local`;
   // local test database only: start empty
-  sql('truncate gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
+  sql('truncate attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
   const browser = await chromium.launch();
   const admin = await phone(browser, 'admin');
   const res = await phone(browser, 'resident');
@@ -236,13 +236,66 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await mst.waitForSelector('text=Lift in tower stuck', { state: 'detached' }); // resolved leaves the Active list
   assert.equal(sql(`select status from complaints where category='Lift'`), 'resolved');
   assert.equal(sql(`select count(*) from members where is_super`), '1');
-  await res.goto(APP + '#/directory');
+  await res.goto(APP + '#/directory/security');
   await res.waitForSelector('text=Gopal Guard');
   await guard.goto(APP + '#/log');
   await guard.waitForSelector('text=MH12AB1234');
   await guard.shot('13-guard-log');
   await res.goto(APP + '#/home'); await res.waitForSelector('text=Water tank');
   await res.shot('02b-resident-home');
+
+  // --- photos, staff registry, attendance
+  const jpg = await res.screenshot({ type: 'jpeg', quality: 50 });
+  const file = (name) => ({ name, mimeType: 'image/jpeg', buffer: jpg });
+  await res.goto(APP + '#/profile');
+  await res.setInputFiles('#pf input[name=photo]', file('me.jpg'));
+  await toast(res, 'Photo saved');
+  assert.match(sql(`select photo from members where name='Ravi Resident'`), /^avatars\//);
+  await res.waitForFunction(() => document.querySelector('.me-btn img')?.src.startsWith('http'));
+
+  await admin.goto(APP + '#/admin/staff');
+  await admin.waitForSelector('text=Gopal Guard'); // Security app users are added automatically
+  await admin.click('text=Add');
+  await admin.fill('.sheet input[name=name]', 'Lakshmi');
+  await admin.selectOption('.sheet select[name=team]', 'housekeeping');
+  await admin.fill('.sheet input[name=shift_start]', '00:00');
+  await admin.fill('.sheet input[name=shift_end]', '23:59');
+  await admin.setInputFiles('.sheet input[name=photo]', file('l.jpg'));
+  await admin.click('.sheet >> text=Save');
+  await admin.waitForSelector('#pane >> text=Lakshmi');
+  await admin.shot('15-staff-registry');
+  await admin.goto(APP + '#/attendance/posts');
+  await admin.fill('#np input[name=name]', 'Main Gate');
+  await admin.click('#np button[type=submit]');
+  await admin.waitForSelector('text=Code ');
+  const postCode = sql(`select code from posts where name='Main Gate'`);
+
+  await guard.goto(APP + '#/attendance');
+  await guard.waitForSelector('.duty'); // guard's own check-in card
+  await guard.waitForSelector('.row:has-text("Lakshmi") >> text=Not in yet');
+  await guard.click('.row:has-text("Lakshmi")');
+  await guard.click('.sheet >> text=Mark IN');
+  await toast(guard, 'Lakshmi marked IN');
+  await guard.waitForSelector('.row:has-text("Lakshmi") >> text=In ');
+
+  await mst.click('.tabs >> text=Duty');
+  await mst.click('.duty >> text=Check in');
+  await mst.fill('.sheet input[name=code]', postCode.toLowerCase());
+  await mst.setInputFiles('.sheet input[name=photo]', file('selfie.jpg'));
+  await mst.click('.sheet button[type=submit]');
+  await toast(mst, 'Checked in');
+  await mst.waitForSelector('.duty.on');
+  await mst.shot('16-staff-duty');
+  await guard.waitForSelector('.row:has-text("Mani MST") >> text=In '); // live update on the board
+  await guard.shot('17-attendance-board');
+  assert.match(sql(`select in_photo from attendance a join workers w on w.id=a.worker_id where w.name='Mani MST'`), /^attendance\//);
+
+  await admin.goto(APP + '#/attendance/month');
+  await admin.waitForSelector('.row:has-text("Lakshmi") >> text=1 days');
+  await res.goto(APP + '#/directory/housekeeping');
+  await res.waitForSelector('text=Lakshmi');
+  await res.waitForFunction(() => document.querySelector('#drows img.avatar')?.src.startsWith('http'));
+  await res.shot('18-directory-teams');
 
   // --- offline: resident car out with no internet, syncs when back
   await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
