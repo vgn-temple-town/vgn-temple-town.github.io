@@ -1,5 +1,5 @@
 // App shell: sign-in, sign-up, approval wait, tabs, routing, realtime.
-import { sb, S, cfg, configured, html, icon, toast, sheet, on, q, onSubmit, runCleanup, flatLabel, ago, isGuard, plate, KINDS, loadPhotos } from './core.js';
+import { sb, S, cfg, configured, html, icon, toast, sheet, on, q, onSubmit, runCleanup, flatLabel, ago, isGuard, plate, KINDS, loadPhotos, roleLabel } from './core.js';
 import * as R from './resident.js';
 import * as G from './gate.js';
 import * as C from './community.js';
@@ -92,7 +92,7 @@ async function join() {
       <label class="field"><span>Full name</span><input name="name" required autocomplete="name"></label>
       <label class="field"><span>Mobile number</span><input name="phone" type="tel" inputmode="tel" required pattern="[0-9+ ]{10,15}" autocomplete="tel"></label>
       <label class="field"><span>Your flat</span><select name="flat_id">
-        <option value="">I'm staff (guard / committee, no flat)</option>
+        <option value="">I'm staff / EC member (no flat)</option>
         ${flats.map((f) => html`<option value="${f.id}">${flatLabel(f)}</option>`)}
       </select></label>
       <div class="seg"><label><input type="radio" name="is_owner" value="true" checked><span>Owner</span></label><label><input type="radio" name="is_owner" value="false"><span>Tenant</span></label></div>
@@ -122,6 +122,8 @@ function waiting() {
 
 const tabsFor = (role) => role === 'guard'
   ? [['gate', 'Gate', 'shield'], ['inside', 'Inside', 'users'], ['log', 'Log', 'list'], ['more', 'More', 'grid']]
+  : role === 'staff'
+  ? [['complaints', 'My work', 'wrench'], ['notices', 'Notices', 'megaphone'], ['directory', 'Directory', 'users'], ['more', 'More', 'grid']]
   : [['home', 'Home', 'home'], ['passes', 'Guests', 'ticket'], ['vehicles', 'Vehicles', 'car'], ['bills', 'Bills', 'rupee'], ['more', 'More', 'grid']];
 
 function shell() {
@@ -129,7 +131,7 @@ function shell() {
   app.innerHTML = html`
     <header class="top">
       <div><div class="society">${S.settings.society_name}</div>
-      <div class="who">${S.me.name} · ${S.me.flats ? flatLabel(S.me.flats) : S.me.role}</div></div>
+      <div class="who">${S.me.name} · ${S.me.flats ? flatLabel(S.me.flats) : roleLabel(S.me)}</div></div>
       <a href="#/profile" class="me-btn" aria-label="Profile">${S.me.name.slice(0, 1).toUpperCase()}</a>
     </header>
     <div id="offline" class="offline" hidden>You are offline · gate entries are saved and will sync</div>
@@ -146,8 +148,8 @@ function shell() {
 async function route() {
   runCleanup();
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  const r = routes[name] ? name : S.me.role === 'guard' ? 'gate' : 'home';
-  const tab = { complaints: 'more', notices: 'more', directory: 'more', profile: 'more', admin: 'more' }[r] || r;
+  const r = routes[name] ? name : { guard: 'gate', staff: 'complaints' }[S.me.role] || 'home';
+  const tab = tabsFor(S.me.role).some(([t]) => t === r) ? r : 'more';
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.r === tab));
   const view = document.getElementById('view');
   view.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div>';

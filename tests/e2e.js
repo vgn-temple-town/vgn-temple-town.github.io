@@ -65,13 +65,14 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   const admin = await phone(browser, 'admin');
   const res = await phone(browser, 'resident');
   const guard = await phone(browser, 'guard');
+  const mst = await phone(browser, 'mst');
 
   // --- admin bootstraps the society
   await admin.goto(APP); await admin.shot('01-login');
   await signIn(admin, mail('admin'));
   await joinAs(admin, 'Asha Admin', '9800000001', null);
   // the one manual step: make the first account admin (README step 3)
-  sql(`update members set role='admin', status='approved' where email='${mail('admin')}'`);
+  sql(`update members set role='admin', status='approved', is_super=true where email='${mail('admin')}'`);
   await admin.click('text=Check again');
   await admin.waitForSelector('.tabs');
   await admin.goto(APP + '#/admin/flats');
@@ -213,6 +214,28 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await res.selectOption('.sheet select', 'Lift');
   await res.click('.sheet >> text=Submit');
   await toast(res, 'Complaint registered');
+
+  // --- staff: MST sees only the lift complaint routed to it and resolves it
+  await signIn(mst, mail('mst'));
+  await joinAs(mst, 'Mani MST', '9800000004', null);
+  await admin.goto(APP + '#/admin/members'); await admin.reload();
+  await admin.click('text=Mani MST');
+  await admin.selectOption('.sheet select[name=role]', 'staff');
+  await admin.selectOption('.sheet select[name=department]', 'mst');
+  await admin.click('.sheet >> text=Approve');
+  await toast(admin, 'approved');
+  await mst.click('text=Check again');
+  await mst.waitForSelector('h2:has-text("MST work")');
+  await mst.waitForSelector('text=Lift in tower stuck');
+  assert.equal(await mst.locator('.tabs a').count(), 4, 'staff tabs');
+  await mst.shot('14-staff-mst');
+  await mst.click('text=Lift in tower stuck');
+  await mst.click('.sheet .seg >> text=Resolved');
+  await mst.fill('.sheet input[name=staff_note]', 'Lift reset, working now');
+  await mst.click('.sheet >> text=Update');
+  await mst.waitForSelector('text=Lift in tower stuck', { state: 'detached' }); // resolved leaves the Active list
+  assert.equal(sql(`select status from complaints where category='Lift'`), 'resolved');
+  assert.equal(sql(`select count(*) from members where is_super`), '1');
   await res.goto(APP + '#/directory');
   await res.waitForSelector('text=Gopal Guard');
   await guard.goto(APP + '#/log');

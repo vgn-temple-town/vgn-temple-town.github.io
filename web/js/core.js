@@ -10,6 +10,11 @@ export { cfg };
 export const S = { user: null, me: null, settings: {}, flats: [] };
 export const isStaff = () => ['admin', 'committee'].includes(S.me?.role);
 export const isGuard = () => ['guard', 'admin', 'committee'].includes(S.me?.role);
+export const isWorker = () => S.me?.role === 'staff';
+
+export const ROLE_LABEL = { admin: 'Admin', committee: 'EC Member', treasurer: 'Treasurer', guard: 'Security', resident: 'Resident', staff: 'Staff' };
+export const DEPTS = { housekeeping: 'Housekeeping', stp: 'STP', mst: 'MST' };
+export const roleLabel = (m) => m.role === 'staff' ? (DEPTS[m.department] || 'Staff') : m.is_super ? 'Super Admin' : ROLE_LABEL[m.role] || m.role;
 
 // ---------- templating: html`` escapes every value unless wrapped in raw()
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }

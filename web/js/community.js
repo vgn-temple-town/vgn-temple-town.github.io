@@ -1,10 +1,10 @@
 // Shared screens: More menu, notices, complaints, directory, profile, push setup.
-import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard } from './core.js';
+import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard, isWorker, roleLabel, DEPTS } from './core.js';
 
 export function more(el) {
   const items = [
     ['notices', 'megaphone', 'Notices', 'Announcements from the committee'],
-    ...(S.me.role !== 'guard' ? [['complaints', 'wrench', 'Complaints', 'Raise and track issues']] : []),
+    ...(!['guard', 'staff'].includes(S.me.role) ? [['complaints', 'wrench', 'Complaints', 'Raise and track issues']] : []),
     ['directory', 'users', 'Directory', 'Find neighbours and staff'],
     ['profile', 'user', 'Profile & settings', 'Notifications, privacy, sign out'],
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['admin', 'cog', 'Admin panel', 'Members, flats, vehicles, bills, settings']] : []),
@@ -50,11 +50,12 @@ export async function complaints(el, filter = 'active') {
   let qr = sb.from('complaints').select('*, flats(tower, number), members!complaints_created_by_fkey(name)').order('created_at', { ascending: false }).limit(200);
   if (filter === 'active') qr = qr.neq('status', 'resolved');
   const list = await q(qr);
-  el.innerHTML = html`<div class="page-head"><h2>Complaints</h2><button class="btn primary" data-act="new">${icon('plus')}New</button></div>
+  const canManage = isStaff() || isWorker();
+  el.innerHTML = html`<div class="page-head"><h2>${isWorker() ? `${DEPTS[S.me.department] || 'My'} work` : 'Complaints'}</h2><button class="btn primary" data-act="new">${icon('plus')}New</button></div>
     <div class="pills"><a href="#/complaints/active" class="${filter === 'active' ? 'on' : ''}">Active</a><a href="#/complaints/all" class="${filter === 'all' ? 'on' : ''}">All</a></div>
-    <div class="card list">${list.length ? list.map((c) => html`<div class="row" ${isStaff() ? html`data-act="manage" data-id="${c.id}"` : ''}>
+    <div class="card list">${list.length ? list.map((c) => html`<div class="row" ${canManage ? html`data-act="manage" data-id="${c.id}"` : ''}>
       ${c.photo ? html`<img class="avatar" data-photo="${c.photo}" alt="">` : html`<div class="avatar">${icon('wrench')}</div>`}
-      <div class="grow"><div class="title">${c.category} ${isStaff() && c.flats ? html`<span class="muted">· ${flatLabel(c.flats)}</span>` : ''}</div>
+      <div class="grow"><div class="title">${c.category} ${canManage && c.flats ? html`<span class="muted">· ${flatLabel(c.flats)}</span>` : ''}</div>
         <div class="sub clamp">${c.description}</div>
         <div class="sub">#${c.id} · ${fmtDate(c.created_at)}${c.members ? ` · ${c.members.name}` : ''}${c.staff_note ? ` · Note: ${c.staff_note}` : ''}</div></div>
       <div class="end">${chip(...CST[c.status])}</div></div>`) : empty('check', 'No complaints. All good!')}</div>`;
@@ -95,13 +96,12 @@ export async function directory(el) {
   const all = await q(sb.from('directory').select('*').order('tower', { nullsFirst: true }).order('number'));
   el.innerHTML = html`<h2>Directory</h2><div class="card filters"><input id="dq" type="search" placeholder="Search name or flat (A-101)"></div><div class="card list" id="drows"></div>`;
   const rows = el.querySelector('#drows');
-  const ROLE = { admin: 'Admin', committee: 'Committee', treasurer: 'Treasurer', guard: 'Security' };
   const draw = () => {
     const t = el.querySelector('#dq').value.trim().toLowerCase();
     const list = all.filter((m) => !t || m.name.toLowerCase().includes(t) || `${m.tower}-${m.number}`.toLowerCase().includes(t)).slice(0, 100);
     rows.innerHTML = list.length ? html`${list.map((m) => html`<div class="row">
       <div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>
-      <div class="grow"><div class="title">${m.name}</div><div class="sub">${m.tower ? `${m.tower}-${m.number}` : ''} ${m.tower ? (m.is_owner ? '· Owner' : '· Tenant') : ''} ${ROLE[m.role] ? chip(ROLE[m.role], 'brand') : ''}</div></div>
+      <div class="grow"><div class="title">${m.name}</div><div class="sub">${m.tower ? `${m.tower}-${m.number}` : ''} ${m.tower ? (m.is_owner ? '· Owner' : '· Tenant') : ''} ${m.role !== 'resident' ? chip(roleLabel(m), 'brand') : ''}</div></div>
       ${m.phone ? html`<a class="btn ghost icon-btn" href="tel:${m.phone}" aria-label="Call ${m.name}">${icon('phone')}</a>` : ''}</div>`)}` : html`${empty('users', 'No one found')}`;
   };
   el.querySelector('#dq').oninput = draw;
@@ -128,7 +128,7 @@ export function profile(el) {
       <label class="field"><span>Name</span><input name="name" value="${m.name}" required></label>
       <label class="field"><span>Mobile</span><input name="phone" type="tel" value="${m.phone || ''}"></label>
       <label class="check"><input type="checkbox" name="show_phone" ${m.show_phone ? 'checked' : ''}> Show my number to neighbours in the directory</label>
-      <div class="sub">${m.email || ''} · ${m.flats ? flatLabel(m.flats) : 'No flat'} · ${m.role}</div>
+      <div class="sub">${m.email || ''} · ${m.flats ? flatLabel(m.flats) : 'No flat'} · ${roleLabel(m)}</div>
       <button class="btn primary" type="submit">Save</button>
     </form>
     ${isGuard() ? html`<div class="card stack"><label class="field"><span>This phone is at</span><input id="gate-name" value="${localStorage.getItem('gate') || 'Main Gate'}"></label></div>` : ''}

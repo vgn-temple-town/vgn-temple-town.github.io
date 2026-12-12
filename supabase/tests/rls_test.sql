@@ -119,4 +119,60 @@ begin
   raise notice 'ALL RLS CHECKS PASSED';
 end $$;
 
+-- staff routing and Super Admin protection
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000d', 'super@x'),
+  ('00000000-0000-0000-0000-00000000000e', 'mst@x'),
+  ('00000000-0000-0000-0000-00000000000f', 'hk@x');
+insert into members (id, name, role, status, is_super, department) values
+  ('00000000-0000-0000-0000-00000000000d', 'Super', 'admin', 'approved', true, null),
+  ('00000000-0000-0000-0000-00000000000e', 'MST', 'staff', 'approved', false, 'mst'),
+  ('00000000-0000-0000-0000-00000000000f', 'HK', 'staff', 'approved', false, 'housekeeping');
+
+do $$
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  insert into complaints (flat_id, category, description) values (1, 'Lift', 'stuck'), (1, 'Cleaning', 'dirty lobby'), (1, 'Noise', 'party');
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+  assert (select count(*) from complaints) = 1 and (select category from complaints) = 'Lift', 'MST sees only its complaints';
+  update complaints set status = 'resolved', staff_note = 'fixed' where category = 'Lift';
+  assert pg_temp.fails($q$update complaints set description = 'changed' where category = 'Lift'$q$), 'staff cannot edit resident text';
+  assert (select count(*) from gate_log) = 0 and (select count(*) from bills) = 0 and (select count(*) from vehicles) = 0, 'staff sees no gate, bills, vehicles';
+  assert (select count(*) from directory) > 0, 'staff sees directory';
+  assert pg_temp.fails($q$update members set department = 'stp' where id = '00000000-0000-0000-0000-00000000000e'$q$), 'staff cannot change own department';
+  perform pg_temp.as_root();
+  assert (select status from complaints where category = 'Lift') = 'resolved', 'MST resolved it';
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+  assert (select count(*) from complaints) = 1 and (select category from complaints) = 'Cleaning', 'housekeeping sees only cleaning';
+  assert (select count(*) from complaints where category = 'Noise') = 0, 'unrouted category stays with committee';
+  perform pg_temp.as_root();
+
+  -- normal admin
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+  assert pg_temp.fails($q$update members set role = 'admin' where name = 'R2'$q$), 'normal admin cannot make admins';
+  assert pg_temp.fails($q$update members set role = 'resident' where name = 'Super'$q$), 'normal admin cannot demote super';
+  assert pg_temp.fails($q$update members set status = 'rejected' where name = 'Super'$q$), 'normal admin cannot block super';
+  delete from members where name = 'Super';
+  assert exists (select 1 from members where name = 'Super'), 'normal admin cannot delete super';
+  update members set department = 'stp' where name = 'HK';
+  assert (select department from members where name = 'HK') = 'stp', 'admin can assign departments';
+  assert pg_temp.fails($q$update members set is_super = true where name = 'Admin'$q$), 'admin cannot make self super';
+  perform pg_temp.as_root();
+
+  -- super admin
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+  assert is_super(), 'super recognised';
+  update members set role = 'admin' where name = 'R2';
+  update members set role = 'resident' where name = 'R2';
+  update members set status = 'rejected' where name = 'Admin';
+  assert (select status from members where name = 'Admin') = 'rejected', 'super can remove an admin';
+  assert pg_temp.fails($q$update members set role = 'resident' where name = 'Super'$q$), 'super cannot be changed from the app, even by self';
+  perform pg_temp.as_root();
+
+  raise notice 'ALL STAFF / SUPER ADMIN CHECKS PASSED';
+end $$;
+
 rollback;

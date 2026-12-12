@@ -1,5 +1,5 @@
 // Admin panel: members, flats, vehicles, bills & payments, blacklist, settings.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel } from './core.js';
 import { monthName } from './resident.js';
 
 const TABS = {
@@ -22,7 +22,7 @@ export async function admin(el, tab) {
 
 // ---------------------------------------------------------------- members
 
-const ROLES = ['resident', 'committee', 'treasurer', 'guard', 'admin'];
+const ROLES = ['resident', 'committee', 'treasurer', 'guard', 'staff', 'admin'];
 
 async function members(el) {
   const list = await q(sb.from('members').select('*, flats(tower, number)').order('created_at', { ascending: false }));
@@ -35,7 +35,7 @@ async function members(el) {
     <div class="avatar letter">${m.name.slice(0, 1).toUpperCase()}</div>
     <div class="grow"><div class="title">${m.name} <span class="muted">· ${m.flats ? flatLabel(m.flats) : 'no flat'}</span></div>
       <div class="sub">${m.email || ''} ${m.phone ? `· ${m.phone}` : ''} · ${m.is_owner ? 'Owner' : 'Tenant'}</div></div>
-    <div class="end">${chip(m.role, m.role === 'resident' ? '' : 'brand')}${m.status === 'rejected' ? chip('Rejected', 'bad') : ''}</div></div>`;
+    <div class="end">${chip(roleLabel(m), m.role === 'resident' ? '' : 'brand')}${m.status === 'rejected' ? chip('Rejected', 'bad') : ''}</div></div>`;
   el.innerHTML = html`
     <h3 class="section">Waiting for approval <span class="count">${pending.length}</span></h3>
     <div class="card list">${pending.length ? pending.map(memberRow) : empty('check', 'No pending requests')}</div>
@@ -47,13 +47,23 @@ async function members(el) {
   on(el, {
     edit: ({ id }) => {
       const m = list.find((x) => x.id === id);
-      const p = sheet(html`<h2>${m.name}</h2><p class="muted">${m.email || ''} · ${m.phone || ''}</p><form class="stack">
+      if (m.is_super) return sheet(html`<h2>${m.name}</h2>${chip('Super Admin', 'brand')}<p class="muted">The Super Admin can't be changed from the app.</p>`);
+      // only the Super Admin can grant or remove admin rights (also enforced in the database)
+      const locked = m.role === 'admin' && !S.me.is_super;
+      const roles = ROLES.filter((r) => r !== 'admin' || S.me.is_super || m.role === 'admin');
+      const p = sheet(html`<h2>${m.name}</h2><p class="muted">${m.email || ''} · ${m.phone || ''}</p>
+        ${locked ? html`<p class="banner warn">Only the Super Admin can change or remove an admin.</p>` : ''}<form class="stack">
         <label class="field"><span>Flat</span><select name="flat_id"><option value="">No flat (staff)</option>${flatOptions(m.flat_id)}</select></label>
-        <label class="field"><span>Role</span><select name="role">${ROLES.map((r) => html`<option ${r === m.role ? 'selected' : ''}>${r}</option>`)}</select></label>
-        <div class="row-btns"><button class="btn danger" type="button" data-act="reject">${m.status === 'pending' ? 'Reject' : 'Remove access'}</button>
+        <label class="field"><span>Role</span><select name="role" ${locked ? 'disabled' : ''}>${roles.map((r) => html`<option value="${r}" ${r === m.role ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select></label>
+        <label class="field" data-dept><span>Department</span><select name="department">${Object.entries(DEPTS).map(([k, t]) => html`<option value="${k}" ${k === m.department ? 'selected' : ''}>${t}</option>`)}</select></label>
+        <div class="row-btns"><button class="btn danger" type="button" data-act="reject" ${locked ? 'disabled' : ''}>${m.status === 'pending' ? 'Reject' : 'Remove access'}</button>
         <button class="btn ok" type="submit">${m.status === 'approved' ? 'Save' : 'Approve'}</button></div></form>`);
-      onSubmit(p.querySelector('form'), async (v) => {
-        await q(sb.from('members').update({ status: 'approved', role: v.role, flat_id: v.flat_id ? Number(v.flat_id) : null }).eq('id', m.id));
+      const form = p.querySelector('form');
+      const showDept = () => { p.querySelector('[data-dept]').hidden = form.role.value !== 'staff'; };
+      form.role.onchange = showDept; showDept();
+      onSubmit(form, async (v) => {
+        const role = v.role || m.role; // disabled select isn't submitted
+        await q(sb.from('members').update({ status: 'approved', role, flat_id: v.flat_id ? Number(v.flat_id) : null, department: role === 'staff' ? v.department : null }).eq('id', m.id));
         p.close(); toast(`${m.name} approved`, 'ok'); members(el);
       });
       on(p, {

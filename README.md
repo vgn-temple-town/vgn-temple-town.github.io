@@ -13,7 +13,9 @@ A free community app for a gated society: visitor approvals, vehicle entry/exit,
 | **Residents** | Approve or deny visitors live, create guest passes (code + QR, share on WhatsApp), register vehicles and print QR stickers, pay maintenance by UPI and enter the UTR, raise complaints with photos, send SOS, read notices, use the directory |
 | **Guards** | Search a resident vehicle by any part of its plate or scan its QR sticker, then tap IN/OUT. Verify guest pass codes. Log guests, deliveries, cabs and service staff with a photo and ask the flat for approval (or call them). See who is inside, with overstay alerts. Blacklist warnings. Searchable log with Excel export. Vehicle IN/OUT **keeps working with no internet** and syncs later. |
 | **Admin** | Approve members and assign roles (resident, guard, committee, treasurer, admin). Create flats in bulk. Approve vehicles. Generate monthly bills (sq. ft × rate + fixed), confirm UPI payments, track dues, send reminders, export. Manage the blacklist. Settings: society name, UPI ID, vehicle limit, overstay time. |
-| **Committee / Treasurer** | Committee: vehicles, blacklist, notices, complaints. Treasurer: bills. |
+| **EC Member / Treasurer** | EC Member (committee): vehicles, blacklist, notices, complaints. Treasurer: bills. |
+| **Staff** (Housekeeping, STP, MST) | See and update only the complaints routed to their department: Cleaning → Housekeeping, Water supply → STP, Plumbing / Electrical / Lift → MST. No access to gate, bills or vehicles. |
+| **Super Admin** | The society owner. Only the Super Admin can add or remove admins, and nobody can change the Super Admin from the app. Set from SQL only. |
 
 Notifications: a visitor at the gate goes to that flat, an SOS goes to guards and the committee, new notices go to everyone, and payment reminders go to flats with unpaid bills.
 
@@ -29,7 +31,7 @@ Use Chrome on Android or Safari on iPhone. Open each site in **desktop mode** if
 
 ### 2. Create the free database
 1. Sign up at **supabase.com** (use "Continue with GitHub") and create a **New project**: Free plan, region **Mumbai (ap-south-1)**. Save the database password somewhere safe.
-2. Open **SQL Editor → New query**. Paste the entire file `supabase/migrations/20261212000000_phase1.sql` (open it on GitHub, tap "Raw", select all, copy) and tap **Run**. It should say "Success".
+2. Open **SQL Editor → New query**. Paste the entire file `supabase/migrations/20261212000000_phase1.sql` (open it on GitHub, tap "Raw", select all, copy) and tap **Run**. It should say "Success". Then do the same with `supabase/migrations/20261213000000_staff_superadmin.sql`.
 3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key.
 
 ### 3. Publish the app
@@ -55,7 +57,7 @@ Optional: **Google sign-in** (no email needed). Enable it under Authentication �
 1. Open the app, sign in, and fill in "Join your community" (choose "I'm staff" if you don't need a flat).
 2. In Supabase **SQL Editor**, run (with your email):
    ```sql
-   update members set role = 'admin', status = 'approved' where email = 'you@example.com';
+   update members set role = 'admin', status = 'approved', is_super = true where email = 'you@example.com';
    ```
 3. Back in the app, tap **Check again**. Everything else is in **More → Admin panel**:
    - **Flats:** "Add a tower quickly" (e.g. Tower A, floors 1–15, 4 per floor) or paste a list.
