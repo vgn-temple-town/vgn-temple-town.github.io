@@ -1,4 +1,6 @@
-# Society App: Phase 1
+# VGN Temple Town Community App: Phase 1
+
+Live at **https://vgn-temple-town.github.io/**
 
 A free community app for a gated society: visitor approvals, vehicle entry/exit, guest passes, SOS, notices, complaints, maintenance bills paid by UPI, a member directory, and an admin panel.
 
@@ -36,7 +38,7 @@ Use Chrome on Android or Safari on iPhone. Open each site in **desktop mode** if
 
 ### 3. Publish the app
 1. On GitHub, open `web/config.js`, tap the ✏️ pencil, and paste your Project URL and anon key. Tap **Commit changes**.
-2. Go to repository **Settings → Pages**: Source **GitHub Actions**. The included workflow publishes the `web` folder. Your app address will be `https://<your-username>.github.io/<Repo-Name>/`. The repository name is case-sensitive here (e.g. `Society-App`).
+2. Go to repository **Settings → Pages**: Source **GitHub Actions**. The included workflow publishes the `web` folder. Your app address will be `https://<owner>.github.io/<Repo-Name>/` (case-sensitive). Tip: create a free GitHub organization named after the society and name the repository `<org>.github.io` to get a short address with nothing after it, e.g. `https://vgn-temple-town.github.io/`.
 3. In Supabase, open **Authentication → URL Configuration**. Set **Site URL** to that address, and add it under **Redirect URLs** too.
 
 ### 4. Sign-in emails (important for 1,000 members)

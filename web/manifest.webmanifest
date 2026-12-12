@@ -1,7 +1,7 @@
 {
-  "name": "Society",
-  "short_name": "Society",
-  "description": "Visitors, vehicles, bills and notices for our community",
+  "name": "VGN Temple Town",
+  "short_name": "VGN Temple",
+  "description": "VGN Temple Town community app: visitors, vehicles, bills and notices",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
