@@ -383,6 +383,19 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await admin.waitForSelector('h2:has-text("AMC")');
   assert.equal(await admin.locator('#due-bar .banner').count(), 0, 'banner hidden for today');
 
+  // --- free up photo space: old visitor photos and selfies are deleted, entries stay
+  sql(`update gate_log set created_at = now() - interval '90 days' where photo is not null; update attendance set in_at = now() - interval '90 days', out_at = null`);
+  const linked = `(select photo from gate_log union select in_photo from attendance union select out_photo from attendance)`;
+  assert.ok(Number(sql(`select count(*) from storage.objects where name in ${linked}`)) > 0, 'test has old photos');
+  const oldNames = sql(`select string_agg(quote_literal(name), ',') from storage.objects where name in ${linked} and name not like 'avatars/%'`);
+  await admin.goto(APP + '#/admin/settings');
+  await admin.click('text=Delete old photos');
+  await admin.click('.sheet [data-yes]');
+  await toast(admin, 'old photos deleted');
+  assert.equal(sql(`select count(*) from storage.objects where name in (${oldNames})`), '0', 'photo files removed');
+  assert.equal(sql(`select count(*) from gate_log where photo is not null`), '0', 'photo links cleared');
+  assert.ok(Number(sql(`select count(*) from gate_log`)) > 0, 'entries kept');
+
   // --- offline: resident car out with no internet, syncs when back
   await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
   await guard.context().setOffline(true);

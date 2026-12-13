@@ -1,5 +1,5 @@
 // Admin panel: members, staff registry, flats, vehicles, bills & payments, blacklist, settings.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos, all } from './core.js';
 import { monthName } from './resident.js';
 
 const TABS = {
@@ -26,7 +26,7 @@ export async function admin(el, tab) {
 const ROLES = ['resident', 'committee', 'treasurer', 'guard', 'staff', 'admin'];
 
 async function members(el) {
-  const list = await q(sb.from('members').select('*, flats(tower, number)').order('created_at', { ascending: false }));
+  const list = await all(() => sb.from('members').select('*, flats(tower, number)').order('created_at', { ascending: false }).order('id'));
   const pending = list.filter((m) => m.status === 'pending');
   const draw = (t = '') => {
     const rest = list.filter((m) => m.status !== 'pending' && (!t || `${m.name} ${m.email} ${m.flats ? flatLabel(m.flats) : ''}`.toLowerCase().includes(t)));
@@ -48,7 +48,7 @@ async function members(el) {
   draw();
   on(el, {
     csv: async () => {
-      const cars = await q(sb.from('vehicles').select('flat_id, plate').eq('status', 'approved'));
+      const cars = await all(() => sb.from('vehicles').select('flat_id, plate').eq('status', 'approved').order('id'));
       downloadCsv('members.csv', [['Flat', 'Name', 'Owner/Tenant', 'Phone', 'Email', 'Role', 'Status', 'Vehicles', 'Joined'],
         ...list.map((m) => [m.flats ? flatLabel(m.flats) : '', m.name, m.flat_id ? (m.is_owner ? 'Owner' : 'Tenant') : '', m.phone, m.email, roleLabel(m), m.status,
           cars.filter((c) => c.flat_id && c.flat_id === m.flat_id).map((c) => c.plate).join(' '), fmtDate(m.created_at)])]);
@@ -172,7 +172,7 @@ async function flats(el) {
 // ---------------------------------------------------------------- vehicles
 
 async function vehicles(el) {
-  const list = await q(sb.from('vehicles').select('*, flats(tower, number)').order('created_at', { ascending: false }));
+  const list = await all(() => sb.from('vehicles').select('*, flats(tower, number)').order('created_at', { ascending: false }).order('id'));
   const pending = list.filter((v) => v.status === 'pending');
   const row = (v) => html`<div class="row"><div class="grow">${plate(v.plate)}<div class="sub"><b>${flatLabel(v.flats)}</b> · ${[v.kind, v.model, v.colour, v.slot].filter(Boolean).join(' · ')}</div></div>
     <div class="mini-btns">${v.status === 'pending' ? html`<button class="btn ok small" data-act="ok" data-id="${v.id}">${icon('check')}Approve</button>` : ''}
@@ -277,7 +277,29 @@ function settings(el) {
     <label class="field"><span>Opening bank balance (₹)</span><input name="opening_balance" type="number" step="0.01" value="${s.opening_balance ?? 0}"></label>
     <label class="field"><span>Balance as on date</span><input name="opening_date" type="date" value="${s.opening_date || ''}"></label>
     <label class="field"><span>EC approvals needed per invoice</span><input name="invoice_approvals" type="number" min="1" max="10" value="${s.invoice_approvals ?? 2}"></label></div>
-    <button class="btn primary" type="submit">Save settings</button></form>`;
+    <button class="btn primary" type="submit">Save settings</button></form>
+    <div class="card stack"><h3>Free up photo space</h3>
+      <p class="sub">The free plan stores 1 GB of photos. Visitor photos and attendance selfies older than the days below are deleted; the entries themselves stay. Do this once a month.</p>
+      <div class="row-btns"><input id="keep" type="number" min="7" value="60" aria-label="Keep days"><button class="btn danger" data-act="clean">Delete old photos</button></div></div>`;
+  on(el, {
+    clean: async () => {
+      const days = Math.max(7, Number(el.querySelector('#keep').value) || 60);
+      if (!await confirmSheet(`Delete photos older than ${days} days?`, 'Visitor photos and attendance selfies. This cannot be undone.', 'Delete', 'danger')) return;
+      const cutoff = new Date(Date.now() - days * 864e5).toISOString();
+      let n = 0;
+      for (;;) { // batches of 100: remove the files, then clear the links
+        const gate = await q(sb.from('gate_log').select('id, photo').not('photo', 'is', null).lt('created_at', cutoff).limit(100));
+        const att = await q(sb.from('attendance').select('id, in_photo, out_photo').or('in_photo.not.is.null,out_photo.not.is.null').lt('in_at', cutoff).limit(100));
+        const paths = [...gate.map((g) => g.photo), ...att.flatMap((a) => [a.in_photo, a.out_photo])].filter(Boolean);
+        if (!paths.length) break;
+        await q(sb.storage.from('photos').remove(paths));
+        if (gate.length) await q(sb.from('gate_log').update({ photo: null }).in('id', gate.map((g) => g.id)));
+        if (att.length) await q(sb.from('attendance').update({ in_photo: null, out_photo: null }).in('id', att.map((a) => a.id)));
+        n += paths.length;
+      }
+      toast(n ? `${n} old photos deleted` : 'No old photos to delete', 'ok');
+    },
+  });
   onSubmit(el.querySelector('#st'), async (v) => {
     S.settings = await q(sb.from('settings').update({
       society_name: v.society_name.trim(), upi_id: v.upi_id.trim() || null, upi_name: v.upi_name.trim() || null,

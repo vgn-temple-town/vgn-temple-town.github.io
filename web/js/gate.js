@@ -1,7 +1,7 @@
 // Guard screens: gate (vehicles, passes, visitors), inside now, log.
 // Vehicle list and flats are cached on the phone so plate search is instant
 // and resident in/out still works with no internet (queued, synced later).
-import { sb, S, html, icon, toast, sheet, on, q, onSubmit, onLive, entryRow, plate, flatLabel, flatById, ago, fmtDT, chip, empty, notify, uploadPhoto, normPlate, isNetErr, friendly, downloadCsv, loadPhotos, KINDS, scan } from './core.js';
+import { sb, S, html, icon, toast, sheet, on, q, onSubmit, onLive, entryRow, plate, flatLabel, flatById, ago, fmtDT, chip, empty, notify, uploadPhoto, normPlate, isNetErr, friendly, downloadCsv, loadPhotos, KINDS, scan, all } from './core.js';
 
 const gateName = () => localStorage.getItem('gate') || 'Main Gate';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -10,7 +10,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let cache = load('vcache', { vehicles: [], blacklist: [] });
 async function refreshCache() {
   const [vehicles, blacklist] = await Promise.all([
-    q(sb.from('vehicles').select('id, plate, kind, model, colour, slot, flat_id, flats(tower, number)').eq('status', 'approved')),
+    all(() => sb.from('vehicles').select('id, plate, kind, model, colour, slot, flat_id, flats(tower, number)').eq('status', 'approved').order('id')),
     q(sb.from('blacklist').select('plate, reason')),
   ]);
   cache = { vehicles, blacklist };

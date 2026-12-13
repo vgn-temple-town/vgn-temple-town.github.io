@@ -112,6 +112,16 @@ export const friendly = (e) => {
 };
 export const isNetErr = (e) => !navigator.onLine || /failed to fetch|network|load failed/i.test(e?.message || '');
 
+// Supabase returns at most 1,000 rows per request: fetch page by page. build() must return a fresh, ordered query.
+export async function all(build) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = await q(build().range(from, from + 999));
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
 // Form submit with a busy button; fn receives the form values.
 export function onSubmit(form, fn) {
   form.onsubmit = async (e) => {

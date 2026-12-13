@@ -1,5 +1,5 @@
 // Shared screens: More menu, notices, complaints, directory, profile, push setup.
-import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard, isWorker, roleLabel, DEPTS, TEAMS, avatar, loadPhotos } from './core.js';
+import { sb, S, cfg, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, fmtDate, fmtDT, chip, empty, notify, uploadPhoto, isStaff, isGuard, isWorker, roleLabel, DEPTS, TEAMS, avatar, loadPhotos, all } from './core.js';
 
 export function more(el) {
   const items = [
@@ -99,7 +99,7 @@ const DIR_TABS = { residents: 'Residents', ec: 'EC Members', ...TEAMS };
 
 export async function directory(el, tab = 'residents') {
   const [people, staff] = await Promise.all([
-    q(sb.from('directory').select('*').order('tower', { nullsFirst: true }).order('number')),
+    all(() => sb.from('directory').select('*').order('tower', { nullsFirst: true }).order('number').order('id')),
     q(sb.from('team_directory').select('*').order('name')),
   ]);
   const groups = {

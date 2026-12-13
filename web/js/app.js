@@ -171,21 +171,21 @@ async function route() {
 // ---------------------------------------------------------------- realtime
 
 function live() {
-  sb.channel('live')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_log' }, (p) => {
-      window.dispatchEvent(new CustomEvent('gate', { detail: p }));
-      const e = p.new;
-      if (p.eventType === 'INSERT' && e.status === 'waiting' && e.flat_id === S.me.flat_id && S.me.role !== 'guard' && !location.hash.startsWith('#/home')) approvalSheet(e);
-      if (p.eventType === 'UPDATE' && isGuard() && e.responded_by && ['inside', 'denied'].includes(e.status) && !e.out_at) {
-        toast(`${e.name || 'Visitor'}: ${e.status === 'inside' ? 'ALLOWED ✓' : 'DENIED ✗'} by resident`, e.status === 'inside' ? 'ok' : 'bad');
-        navigator.vibrate?.(200);
-      }
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, (p) => window.dispatchEvent(new CustomEvent('attendance', { detail: p })))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'sos' }, (p) => {
-      if (isGuard()) refreshSos(p.eventType === 'INSERT');
-    })
-    .subscribe();
+  // Residents listen only to their own flat; each change is security-checked per listener, so this keeps 1,000 phones cheap.
+  const watchAll = isGuard();
+  const ch = sb.channel('live');
+  if (watchAll || S.me.flat_id) ch.on('postgres_changes', { event: '*', schema: 'public', table: 'gate_log', ...(watchAll ? {} : { filter: `flat_id=eq.${S.me.flat_id}` }) }, (p) => {
+    window.dispatchEvent(new CustomEvent('gate', { detail: p }));
+    const e = p.new;
+    if (p.eventType === 'INSERT' && e.status === 'waiting' && e.flat_id === S.me.flat_id && S.me.role !== 'guard' && !location.hash.startsWith('#/home')) approvalSheet(e);
+    if (p.eventType === 'UPDATE' && isGuard() && e.responded_by && ['inside', 'denied'].includes(e.status) && !e.out_at) {
+      toast(`${e.name || 'Visitor'}: ${e.status === 'inside' ? 'ALLOWED ✓' : 'DENIED ✗'} by resident`, e.status === 'inside' ? 'ok' : 'bad');
+      navigator.vibrate?.(200);
+    }
+  });
+  if (watchAll || S.me.role === 'staff') ch.on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, (p) => window.dispatchEvent(new CustomEvent('attendance', { detail: p })));
+  if (watchAll) ch.on('postgres_changes', { event: '*', schema: 'public', table: 'sos' }, (p) => refreshSos(p.eventType === 'INSERT'));
+  ch.subscribe();
 }
 
 // A visitor is waiting for this flat while the resident is on another screen.

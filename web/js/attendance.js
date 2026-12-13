@@ -1,6 +1,6 @@
 // Staff attendance: my check-in (scan the duty-post QR + selfie), live board,
 // monthly timesheet, and duty posts with printable QR codes.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, onLive, chip, empty, fmtTime, fmtDate, ago, avatar, uploadPhoto, loadPhotos, downloadCsv, qrSvg, scan, TEAMS } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, onLive, chip, empty, fmtTime, fmtDate, ago, avatar, uploadPhoto, loadPhotos, downloadCsv, qrSvg, scan, TEAMS, all } from './core.js';
 
 const GRACE = 15 * 60000; // minutes after shift start before someone counts as late
 const isManager = () => ['admin', 'committee', 'guard'].includes(S.me.role);
@@ -123,7 +123,7 @@ async function timesheet(el) {
   const to = new Date(from); to.setMonth(to.getMonth() + 1);
   const [workers, rows] = await Promise.all([
     q(sb.from('workers').select('*').order('team').order('name')),
-    q(sb.from('attendance').select('*').gte('in_at', from.toISOString()).lt('in_at', to.toISOString()).order('in_at')),
+    all(() => sb.from('attendance').select('*').gte('in_at', from.toISOString()).lt('in_at', to.toISOString()).order('in_at').order('id')),
   ]);
   const sum = summarise(workers, rows).filter((x) => x.w.active || x.days);
   el.innerHTML = html`<div class="card filters"><label class="field grow"><span>Month</span><input type="month" id="mon" value="${month}"></label></div>

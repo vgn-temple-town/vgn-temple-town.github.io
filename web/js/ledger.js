@@ -1,5 +1,5 @@
 // Accounts ledger (maintenance received + cheques paid + manual entries) and AMC / contracts with reminders.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, chip, empty, money, fmtDate, uploadPhoto, loadPhotos, downloadCsv } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, chip, empty, money, fmtDate, uploadPhoto, loadPhotos, downloadCsv, all } from './core.js';
 import { monthName } from './resident.js';
 
 const canAdd = () => ['admin', 'treasurer'].includes(S.me.role);
@@ -73,7 +73,7 @@ async function yearPane(el) {
   const fy = Number(localStorage.getItem('lg-fy')) || (now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1); // Apr–Mar
   const [opening, rows] = await Promise.all([
     q(sb.rpc('ledger_balance', { p_before: `${fy}-04-01` })),
-    q(sb.from('ledger').select('entry_date, kind, amount').gte('entry_date', `${fy}-04-01`).lt('entry_date', `${fy + 1}-04-01`)),
+    all(() => sb.from('ledger').select('entry_date, kind, amount').gte('entry_date', `${fy}-04-01`).lt('entry_date', `${fy + 1}-04-01`).order('entry_date').order('source').order('id')),
   ]);
   let bal = Number(opening);
   const months = Array.from({ length: 12 }, (_, i) => addMonths(`${fy}-04`, i)).map((m) => {
