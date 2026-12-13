@@ -206,12 +206,13 @@ export function qrSvg(text, cell = 6) {
   return raw(qr.createSvgTag({ cellSize: cell, margin: 2, scalable: true }));
 }
 
-export function downloadCsv(name, rows) {
-  const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: name });
+export function downloadFile(name, text, type) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+export const downloadCsv = (name, rows) =>
+  downloadFile(name, '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 
 // Push fan-out happens in the "notify" edge function; failures here never block the action.
 export function notify(type, id) {

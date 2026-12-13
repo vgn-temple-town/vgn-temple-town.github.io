@@ -396,6 +396,17 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   assert.equal(sql(`select count(*) from gate_log where photo is not null`), '0', 'photo links cleared');
   assert.ok(Number(sql(`select count(*) from gate_log`)) > 0, 'entries kept');
 
+  // --- backup: one file with every table, counts match the database
+  await admin.goto(APP + '#/admin/settings');
+  const [dl] = await Promise.all([admin.waitForEvent('download'), admin.click('text=Download backup')]);
+  await toast(admin, 'Backup saved');
+  const backup = JSON.parse(require('fs').readFileSync(await dl.path(), 'utf8'));
+  assert.match(dl.suggestedFilename(), /^vgn-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  const tables = sql(`select string_agg(table_name, ',' order by table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name <> 'push_subs'`).split(',');
+  assert.deepEqual(Object.keys(backup.data).sort(), tables, 'every table in the backup');
+  for (const t of tables) assert.equal(backup.data[t].length, Number(sql(`select count(*) from ${t}`)), `backup rows: ${t}`);
+  await admin.waitForSelector('text=Last backup from this phone: 20');
+
   // --- offline: resident car out with no internet, syncs when back
   await guard.goto(APP + '#/gate'); await guard.waitForSelector('#gq');
   await guard.context().setOffline(true);

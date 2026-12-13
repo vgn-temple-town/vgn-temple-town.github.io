@@ -1,5 +1,5 @@
 // Admin panel: members, staff registry, flats, vehicles, bills & payments, blacklist, settings.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos, all } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos, all, downloadFile } from './core.js';
 import { monthName } from './resident.js';
 
 const TABS = {
@@ -266,6 +266,11 @@ async function blacklist(el) {
 
 // ---------------------------------------------------------------- settings
 
+// Every table with society data, and the key it is paged by. push_subs is left out: device addresses, useless in a restore.
+const BACKUP = [['settings', ['id']], ['flats', ['id']], ['members', ['id']], ['vehicles', ['id']], ['blacklist', ['plate']], ['passes', ['id']],
+  ['gate_log', ['id']], ['notices', ['id']], ['complaints', ['id']], ['bills', ['id']], ['sos', ['id']], ['workers', ['id']], ['posts', ['id']],
+  ['attendance', ['id']], ['cheques', ['id']], ['invoices', ['id']], ['invoice_reviews', ['invoice_id', 'member_id']], ['ledger_entries', ['id']], ['contracts', ['id']]];
+
 function settings(el) {
   const s = S.settings;
   el.innerHTML = html`<form class="card stack" id="st">
@@ -278,10 +283,30 @@ function settings(el) {
     <label class="field"><span>Balance as on date</span><input name="opening_date" type="date" value="${s.opening_date || ''}"></label>
     <label class="field"><span>EC approvals needed per invoice</span><input name="invoice_approvals" type="number" min="1" max="10" value="${s.invoice_approvals ?? 2}"></label></div>
     <button class="btn primary" type="submit">Save settings</button></form>
+    ${S.me.role === 'admin' ? html`<div class="card stack"><h3>Backup everything</h3>
+      <p class="sub">Downloads all society data (members, flats, vehicles, gate log, bills, complaints, staff, attendance, invoices, cheques, ledger, contracts) as one file. Keep it in Google Drive or email it to yourself. Photos are not included. Do this once a month.</p>
+      <p class="sub" id="last-backup">Last backup from this phone: ${localStorage.getItem('last-backup') || 'never'}</p>
+      <button class="btn primary" type="button" data-act="backup">Download backup</button></div>` : ''}
     <div class="card stack"><h3>Free up photo space</h3>
       <p class="sub">The free plan stores 1 GB of photos. Visitor photos and attendance selfies older than the days below are deleted; the entries themselves stay. Do this once a month.</p>
       <div class="row-btns"><input id="keep" type="number" min="7" value="60" aria-label="Keep days"><button class="btn danger" data-act="clean">Delete old photos</button></div></div>`;
   on(el, {
+    backup: async (_, btn) => {
+      btn.disabled = true;
+      try {
+        const data = {};
+        for (const [table, key] of BACKUP) {
+          btn.textContent = `Saving ${table.replace('_', ' ')}…`;
+          data[table] = await all(() => key.reduce((qr, k) => qr.order(k), sb.from(table).select('*')));
+        }
+        const day = new Date().toLocaleDateString('en-CA');
+        downloadFile(`vgn-backup-${day}.json`, JSON.stringify({ app: 'society-app', made: new Date().toISOString(), by: S.me.email,
+          counts: Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length])), data }), 'application/json');
+        localStorage.setItem('last-backup', day);
+        el.querySelector('#last-backup').textContent = `Last backup from this phone: ${day}`;
+        toast(`Backup saved: ${Object.values(data).reduce((n, r) => n + r.length, 0)} records`, 'ok');
+      } finally { btn.disabled = false; btn.textContent = 'Download backup'; }
+    },
     clean: async () => {
       const days = Math.max(7, Number(el.querySelector('#keep').value) || 60);
       if (!await confirmSheet(`Delete photos older than ${days} days?`, 'Visitor photos and attendance selfies. This cannot be undone.', 'Delete', 'danger')) return;
