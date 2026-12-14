@@ -39,6 +39,8 @@ Use Chrome on Android or Safari on iPhone. Open each site in **desktop mode** if
 ### 2. Create the free database
 1. Sign up at **supabase.com** (use "Continue with GitHub") and create a **New project**: Free plan, region **Mumbai (ap-south-1)**. Save the database password somewhere safe.
 2. Open **SQL Editor → New query**. Paste the entire file `supabase/migrations/20261212000000_phase1.sql` (open it on GitHub, tap "Raw", select all, copy) and tap **Run**. It should say "Success". Then do the same, in order, with `supabase/migrations/20261213000000_staff_superadmin.sql` `supabase/migrations/20261214000000_registry_attendance.sql` `supabase/migrations/20261215000000_invoices_cheques.sql` `supabase/migrations/20261216000000_ledger_contracts.sql` and `supabase/migrations/20261217000000_speed.sql`.
+
+   **From now on this is automatic.** Once the repo has the secrets `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` (GitHub → Settings → Secrets and variables → Actions), the "Update Supabase" workflow applies every new migration and deploys the `notify` function on each push. No more pasting SQL.
 3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key.
 
 ### 3. Publish the app
