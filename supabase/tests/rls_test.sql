@@ -155,6 +155,7 @@ begin
   assert pg_temp.fails($q$update members set role = 'admin' where name = 'R2'$q$), 'normal admin cannot make admins';
   assert pg_temp.fails($q$update members set role = 'resident' where name = 'Super'$q$), 'normal admin cannot demote super';
   assert pg_temp.fails($q$update members set status = 'rejected' where name = 'Super'$q$), 'normal admin cannot block super';
+  assert pg_temp.fails($q$update members set flat_id = 1 where name = 'Super'$q$), 'normal admin cannot set super flat';
   delete from members where name = 'Super';
   assert exists (select 1 from members where name = 'Super'), 'normal admin cannot delete super';
   update members set department = 'stp' where name = 'HK';
@@ -170,6 +171,11 @@ begin
   update members set status = 'rejected' where name = 'Admin';
   assert (select status from members where name = 'Admin') = 'rejected', 'super can remove an admin';
   assert pg_temp.fails($q$update members set role = 'resident' where name = 'Super'$q$), 'super cannot be changed from the app, even by self';
+  update members set flat_id = 1, is_owner = true where name = 'Super';
+  assert (select flat_id from members where name = 'Super') = 1, 'super can set own flat';
+  assert pg_temp.fails($q$update members set flat_id = 2, role = 'resident' where name = 'Super'$q$), 'super cannot change own role with flat';
+  assert pg_temp.fails($q$update members set status = 'rejected' where name = 'Super'$q$), 'super cannot block self';
+  update members set flat_id = null where name = 'Super';
   perform pg_temp.as_root();
 
   raise notice 'ALL STAFF / SUPER ADMIN CHECKS PASSED';

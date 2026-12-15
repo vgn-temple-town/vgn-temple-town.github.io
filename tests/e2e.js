@@ -236,6 +236,16 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await mst.waitForSelector('text=Lift in tower stuck', { state: 'detached' }); // resolved leaves the Active list
   assert.equal(sql(`select status from complaints where category='Lift'`), 'resolved');
   assert.equal(sql(`select count(*) from members where is_super`), '1');
+  // super admin links their own flat from Members
+  await admin.goto(APP + '#/admin/members'); await admin.reload();
+  await admin.click('.row:has-text("Asha Admin")');
+  await admin.selectOption('.sheet select[name=flat_id]', { index: 1 });
+  await admin.click('.sheet >> text=Save');
+  await toast(admin, 'Your flat is saved');
+  await admin.waitForSelector('.tabs');
+  assert.notEqual(sql(`select flat_id from members where name='Asha Admin'`), '', 'super admin flat saved');
+  assert.equal(sql(`select role::text || is_super::text from members where name='Asha Admin'`), 'admintrue', 'super admin role untouched');
+  sql(`update members set flat_id = null where name='Asha Admin'`);
   await res.goto(APP + '#/directory/security');
   await res.waitForSelector('text=Gopal Guard');
   await guard.goto(APP + '#/log');

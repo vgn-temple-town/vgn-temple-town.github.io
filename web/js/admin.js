@@ -55,7 +55,18 @@ async function members(el) {
     },
     edit: ({ id }) => {
       const m = list.find((x) => x.id === id);
-      if (m.is_super) return sheet(html`<h2>${m.name}</h2>${chip('Super Admin', 'brand')}<p class="muted">The Super Admin can't be changed from the app.</p>`);
+      if (m.is_super && m.id !== S.me.id) return sheet(html`<h2>${m.name}</h2>${chip('Super Admin', 'brand')}<p class="muted">The Super Admin can't be changed from the app.</p>`);
+      if (m.is_super) {
+        // the Super Admin can only pick their own flat; role stays locked (also enforced in the database)
+        const p = sheet(html`<h2>${m.name}</h2>${chip('Super Admin', 'brand')}<p class="muted">Link your own flat to also use Guests, Vehicles and Bills as a resident.</p><form class="stack">
+          <label class="field"><span>My flat</span><select name="flat_id"><option value="">No flat</option>${flatOptions(m.flat_id)}</select></label>
+          <label class="field"><span>I am the</span><select name="is_owner"><option value="true" ${m.is_owner ? 'selected' : ''}>Owner</option><option value="false" ${m.is_owner ? '' : 'selected'}>Tenant</option></select></label>
+          <button class="btn primary" type="submit">Save</button></form>`);
+        return onSubmit(p.querySelector('form'), async (v) => {
+          await q(sb.from('members').update({ flat_id: v.flat_id ? Number(v.flat_id) : null, is_owner: v.is_owner === 'true' }).eq('id', m.id));
+          toast('Your flat is saved', 'ok'); setTimeout(() => location.reload(), 600);
+        });
+      }
       // only the Super Admin can grant or remove admin rights (also enforced in the database)
       const locked = m.role === 'admin' && !S.me.is_super;
       const roles = ROLES.filter((r) => r !== 'admin' || S.me.is_super || m.role === 'admin');
