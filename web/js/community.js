@@ -7,6 +7,8 @@ export function more(el) {
     ...(!['guard', 'staff'].includes(S.me.role) ? [['complaints', 'wrench', 'Complaints', 'Raise and track issues']] : []),
     ['directory', 'users', 'Directory', 'Find neighbours and staff'],
     ...(['admin', 'committee', 'guard', 'staff'].includes(S.me.role) ? [['attendance', 'clock', 'Staff attendance', 'Check in, on duty now, timesheets']] : []),
+    ...(['admin', 'committee'].includes(S.me.role) ? [['kyr', 'list', 'Residents register (KYR)', 'Every flat: occupant, owner, contacts, KYR status']]
+      : S.me.flat_id ? [['kyr', 'list', 'My KYR form', 'Know Your Resident details for the office']] : []),
     ['profile', 'user', 'Profile & settings', 'Notifications, privacy, sign out'],
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['invoices', 'rupee', 'Invoices & cheques', 'Approve vendor bills, record signed cheques']] : []),
     ...(['admin', 'committee', 'treasurer'].includes(S.me.role) ? [['ledger', 'list', 'Accounts ledger', 'Money in and out, bank balance, yearly report'], ['contracts', 'clock', 'AMC & contracts', 'Expiry and service reminders']] : []),

@@ -60,7 +60,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   const stamp = Date.now();
   const mail = (n) => `${n}${stamp}@test.local`;
   // local test database only: start empty
-  sql('truncate ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
+  sql('truncate kyr, ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade; delete from auth.users');
   const browser = await chromium.launch();
   const admin = await phone(browser, 'admin');
   const res = await phone(browser, 'resident');
@@ -94,7 +94,11 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await joinAs(res, 'Ravi Resident', '9800000002', `${tower}-101`);
   await signIn(guard, mail('guard'));
   await joinAs(guard, 'Gopal Guard', '9800000003', null);
+  // KYR register knows Ravi's mobile, so the sign-up shows as a match
+  sql(`insert into kyr (flat_id, occupant_name, occupant_phone) select id, 'Ravi R', '+91 98000 00002' from flats where tower='${tower}' and number='101'`);
   await admin.goto(APP + '#/admin/members');
+  await admin.waitForSelector(`text=✓ Matches register: ${tower}-101 · Ravi R`);
+  await admin.waitForSelector('text=⚠ Mobile not in KYR register'); // the guard isn't in the register
   await admin.click('text=Ravi Resident');
   await admin.click('.sheet >> text=Approve');
   await toast(admin, 'approved');
@@ -405,6 +409,33 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   assert.equal(sql(`select count(*) from storage.objects where name in (${oldNames})`), '0', 'photo files removed');
   assert.equal(sql(`select count(*) from gate_log where photo is not null`), '0', 'photo links cleared');
   assert.ok(Number(sql(`select count(*) from gate_log`)) > 0, 'entries kept');
+
+  // --- KYR: resident fills own form, admin sees it and marks a flat vacant
+  await res.goto(APP + '#/more'); await res.reload(); await res.click('text=My KYR form'); // reload: Ravi was EC earlier in this run
+  await res.waitForSelector(`h2:has-text("KYR form · ${tower}-101")`);
+  await res.selectOption('select[name=occupancy]', 'tenant');
+  await res.fill('input[name=owner_name]', 'Meena Owner');
+  await res.fill('input[name=owner_phone]', '9811111111');
+  await res.fill('input[name=eb_name]', 'Meena Owner');
+  await res.click('text=Submit KYR');
+  await toast(res, 'KYR submitted');
+  await res.waitForSelector('.banner.ok');
+  assert.equal(sql(`select status || occupancy || owner_name from kyr k join flats f on f.id = k.flat_id where tower='${tower}' and number='101'`), 'submittedtenantMeena Owner');
+  await admin.goto(APP + '#/more'); await admin.click('text=Residents register (KYR)');
+  await admin.waitForSelector('h2:has-text("Residents register")');
+  await admin.selectOption('#kb', tower);
+  await admin.waitForSelector(`text=Tenant · owner Meena Owner`);
+  await admin.click(`.row:has-text("${tower}-102")`);
+  await admin.selectOption('.sheet select[name=status]', 'vacant');
+  await admin.click('.sheet >> text=Save');
+  await toast(admin, `${tower}-102 saved`);
+  await admin.click('.pills a:has-text("Vacant")');
+  await admin.waitForSelector(`.row:has-text("${tower}-102")`);
+  await admin.shot('30-kyr-register');
+  const [kcsv] = await Promise.all([admin.waitForEvent('download'), admin.click('.page-head [data-act=csv]')]);
+  assert.match(require('fs').readFileSync(await kcsv.path(), 'utf8'), /Meena Owner/);
+  // guards never see the register
+  assert.equal(await guard.evaluate(async () => (await window.sb?.from('kyr').select('flat_id'))?.data?.length ?? 0), 0);
 
   // --- backup: one file with every table, counts match the database
   await admin.goto(APP + '#/admin/settings');

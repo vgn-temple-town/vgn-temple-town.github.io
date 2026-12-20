@@ -1,7 +1,7 @@
 -- Security self-check. Run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
 -- Everything runs in a transaction and is rolled back.
 begin;
-truncate ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
+truncate kyr, ledger_entries, contracts, invoice_reviews, invoices, cheques, attendance, posts, workers, gate_log, passes, vehicles, bills, complaints, notices, sos, push_subs, blacklist, members, flats restart identity cascade;
 delete from auth.users;
 
 -- act as a signed-in user
@@ -338,6 +338,41 @@ begin
   perform pg_temp.as_root();
 
   raise notice 'ALL LEDGER / CONTRACT CHECKS PASSED';
+end $$;
+
+-- KYR register
+do $$
+begin
+  perform pg_temp.as_root();
+  insert into kyr (flat_id, occupant_name, occupant_phone, owner_name, owner_phone) values
+    (1, 'R1', '+91 98400 00001', 'Owner One', '9840000099'), (2, 'R2', '9840000002', null, null);
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from kyr) = 1 and (select flat_id from kyr) = 1, 'resident sees only own KYR';
+  update kyr set occupancy = 'tenant', eb_name = 'Owner One', status = 'vacant' where flat_id = 1;
+  assert (select status from kyr where flat_id = 1) = 'submitted', 'resident save marks submitted, cannot set vacant';
+  assert (select submitted_on from kyr where flat_id = 1) is not null, 'submitted date stamped';
+  update kyr set eb_name = 'x' where flat_id = 2;
+  assert pg_temp.fails($q$insert into kyr (flat_id, occupant_name) values (2, 'hack') on conflict (flat_id) do update set occupant_name = 'hack'$q$), 'resident cannot write other flat';
+  assert pg_temp.fails($q$update kyr set flat_id = 2 where flat_id = 1$q$), 'resident cannot move KYR to another flat';
+  assert (select count(*) from kyr_match('9840000002')) = 0, 'resident cannot use phone lookup';
+  perform pg_temp.as_root();
+  assert (select eb_name from kyr where flat_id = 2) is null, 'other flat untouched';
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert (select count(*) from kyr) = 0, 'guard sees no KYR';
+  perform pg_temp.as_root();
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+  assert (select count(*) from kyr) = 2, 'super admin sees all KYR';
+  update kyr set status = 'vacant' where flat_id = 2;
+  assert (select status from kyr where flat_id = 2) = 'vacant', 'admin can mark vacant';
+  assert (select flat_id from kyr_match('9840000001')) = 1, 'match occupant phone ignoring +91 and spaces';
+  assert (select name from kyr_match('+919840000099')) = 'Owner One', 'match owner phone gives owner name';
+  assert (select count(*) from kyr_match('12345')) = 0, 'short numbers never match';
+  perform pg_temp.as_root();
+
+  raise notice 'ALL KYR CHECKS PASSED';
 end $$;
 
 rollback;

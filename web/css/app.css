@@ -237,3 +237,5 @@ textarea { resize: vertical; }
 .tbl th, .tbl td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); } .tbl th:first-child, .tbl td:first-child { text-align: left; }
 .tbl tfoot th { border: 0; }
 #due-bar .banner { margin: 10px 16px 0; width: auto; }
+.banner.ok { background: var(--ok-soft, #e7f7ee); color: var(--ok); cursor: default; }
+details.card summary { cursor: pointer; padding: 4px 0 8px; } details.card[open] summary { margin-bottom: 6px; }

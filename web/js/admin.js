@@ -1,5 +1,5 @@
 // Admin panel: members, staff registry, flats, vehicles, bills & payments, blacklist, settings.
-import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos, all, downloadFile } from './core.js';
+import { sb, S, html, icon, toast, sheet, confirmSheet, on, q, onSubmit, flatLabel, flatOptions, flatById, money, fmtDate, chip, empty, plate, normPlate, notify, downloadCsv, ROLE_LABEL, DEPTS, roleLabel, TEAMS, avatar, uploadPhoto, loadPhotos, all, downloadFile } from './core.js';
 import { monthName } from './resident.js';
 
 const TABS = {
@@ -28,6 +28,8 @@ const ROLES = ['resident', 'committee', 'treasurer', 'guard', 'staff', 'admin'];
 async function members(el) {
   const list = await all(() => sb.from('members').select('*, flats(tower, number)').order('created_at', { ascending: false }).order('id'));
   const pending = list.filter((m) => m.status === 'pending');
+  // match each sign-up's mobile against the KYR register
+  await Promise.all(pending.map(async (m) => { if (m.phone) m.match = (await q(sb.rpc('kyr_match', { p_phone: m.phone })))[0]; }));
   const draw = (t = '') => {
     const rest = list.filter((m) => m.status !== 'pending' && (!t || `${m.name} ${m.email} ${m.flats ? flatLabel(m.flats) : ''}`.toLowerCase().includes(t)));
     el.querySelector('#mrows').innerHTML = html`${rest.slice(0, 150).map(memberRow)}`;
@@ -36,7 +38,9 @@ async function members(el) {
   const memberRow = (m) => html`<div class="row" data-act="edit" data-id="${m.id}">
     ${avatar(m)}
     <div class="grow"><div class="title">${m.name} <span class="muted">· ${m.flats ? flatLabel(m.flats) : 'no flat'}</span></div>
-      <div class="sub">${m.email || ''} ${m.phone ? `· ${m.phone}` : ''} · ${m.is_owner ? 'Owner' : 'Tenant'}</div></div>
+      <div class="sub">${m.email || ''} ${m.phone ? `· ${m.phone}` : ''} · ${m.is_owner ? 'Owner' : 'Tenant'}</div>
+      ${m.status === 'pending' ? m.match ? html`<div class="sub ${m.match.flat_id === m.flat_id ? 'ok-text' : 'bad-text'}">${m.match.flat_id === m.flat_id ? '✓ Matches register' : '⚠ Register says'}: ${flatLabel(flatById(m.match.flat_id))} · ${m.match.name || ''}</div>`
+        : html`<div class="sub bad-text">⚠ Mobile not in KYR register</div>` : ''}</div>
     <div class="end">${chip(roleLabel(m), m.role === 'resident' ? '' : 'brand')}${m.status === 'rejected' ? chip('Rejected', 'bad') : ''}</div></div>`;
   el.innerHTML = html`
     <h3 class="section">Waiting for approval <span class="count">${pending.length}</span></h3>
@@ -72,7 +76,7 @@ async function members(el) {
       const roles = ROLES.filter((r) => r !== 'admin' || S.me.is_super || m.role === 'admin');
       const p = sheet(html`<h2>${m.name}</h2><p class="muted">${m.email || ''} · ${m.phone || ''}</p>
         ${locked ? html`<p class="banner warn">Only the Super Admin can change or remove an admin.</p>` : ''}<form class="stack">
-        <label class="field"><span>Flat</span><select name="flat_id"><option value="">No flat (staff)</option>${flatOptions(m.flat_id)}</select></label>
+        <label class="field"><span>Flat</span><select name="flat_id"><option value="">No flat (staff)</option>${flatOptions(m.flat_id ?? m.match?.flat_id)}</select></label>
         <label class="field"><span>Role</span><select name="role" ${locked ? 'disabled' : ''}>${roles.map((r) => html`<option value="${r}" ${r === m.role ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select></label>
         <label class="field" data-dept><span>Department</span><select name="department">${Object.entries(DEPTS).map(([k, t]) => html`<option value="${k}" ${k === m.department ? 'selected' : ''}>${t}</option>`)}</select></label>
         <div class="row-btns"><button class="btn danger" type="button" data-act="reject" ${locked ? 'disabled' : ''}>${m.status === 'pending' ? 'Reject' : 'Remove access'}</button>
@@ -278,7 +282,7 @@ async function blacklist(el) {
 // ---------------------------------------------------------------- settings
 
 // Every table with society data, and the key it is paged by. push_subs is left out: device addresses, useless in a restore.
-const BACKUP = [['settings', ['id']], ['flats', ['id']], ['members', ['id']], ['vehicles', ['id']], ['blacklist', ['plate']], ['passes', ['id']],
+const BACKUP = [['settings', ['id']], ['flats', ['id']], ['members', ['id']], ['kyr', ['flat_id']], ['vehicles', ['id']], ['blacklist', ['plate']], ['passes', ['id']],
   ['gate_log', ['id']], ['notices', ['id']], ['complaints', ['id']], ['bills', ['id']], ['sos', ['id']], ['workers', ['id']], ['posts', ['id']],
   ['attendance', ['id']], ['cheques', ['id']], ['invoices', ['id']], ['invoice_reviews', ['invoice_id', 'member_id']], ['ledger_entries', ['id']], ['contracts', ['id']]];
 
