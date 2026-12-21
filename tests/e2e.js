@@ -420,11 +420,12 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await res.click('text=Submit KYR');
   await toast(res, 'KYR submitted');
   await res.waitForSelector('.banner.ok');
+  await res.waitForSelector('.card:has-text("Vehicles") >> text=MH12AB1234'); // flat's approved car shows on KYR
   assert.equal(sql(`select status || occupancy || owner_name from kyr k join flats f on f.id = k.flat_id where tower='${tower}' and number='101'`), 'submittedtenantMeena Owner');
   await admin.goto(APP + '#/more'); await admin.click('text=Residents register (KYR)');
   await admin.waitForSelector('h2:has-text("Residents register")');
   await admin.selectOption('#kb', tower);
-  await admin.waitForSelector(`text=Tenant · owner Meena Owner`);
+  await admin.waitForSelector(`text=Tenant · owner Meena Owner · 1 vehicle`);
   await admin.click(`.row:has-text("${tower}-102")`);
   await admin.selectOption('.sheet select[name=status]', 'vacant');
   await admin.click('.sheet >> text=Save');

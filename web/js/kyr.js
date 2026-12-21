@@ -1,13 +1,20 @@
 // Know Your Resident register: Admin/EC see every flat; a resident fills in their own flat's form.
-import { sb, S, html, icon, toast, sheet, on, q, onSubmit, flatLabel, fmtDate, chip, empty, all, downloadCsv } from './core.js';
+import { sb, S, html, icon, toast, sheet, on, q, onSubmit, flatLabel, fmtDate, chip, empty, all, downloadCsv, plate } from './core.js';
 
 const STATUS = { submitted: ['Submitted', 'ok'], pending: ['Pending', 'warn'], vacant: ['Vacant', ''] };
 const manager = () => ['admin', 'committee'].includes(S.me.role);
+const vehicleList = (vs) => html`<div class="card"><b>Vehicles</b>${vs.length ? vs.map((v) => html`<div class="kv">${plate(v.plate)}<span>${[v.kind, v.model, v.colour].filter(Boolean).join(' · ')}</span></div>`) : html`<p class="sub">No vehicles registered in the app yet.</p>`}</div>`;
+const carsOf = async (flatIds) => {
+  const by = new Map();
+  for (const v of await all(() => sb.from('vehicles').select('flat_id, plate, kind, model, colour').eq('status', 'approved').in('flat_id', flatIds).order('id'))) by.set(v.flat_id, [...(by.get(v.flat_id) || []), v]);
+  return by;
+};
 
 export async function kyr(el, tab) {
   if (!manager()) return myForm(el);
-  const rows = new Map((await all(() => sb.from('kyr').select('*').order('flat_id'))).map((k) => [k.flat_id, k]));
-  const list = S.flats.map((f) => ({ f, k: rows.get(f.id) || { flat_id: f.id, status: 'pending' } }));
+  const [kyrRows, cars] = await Promise.all([all(() => sb.from('kyr').select('*').order('flat_id')), carsOf(S.flats.map((f) => f.id))]);
+  const rows = new Map(kyrRows.map((k) => [k.flat_id, k]));
+  const list = S.flats.map((f) => ({ f, k: rows.get(f.id) || { flat_id: f.id, status: 'pending' }, vs: cars.get(f.id) || [] }));
   const blocks = [...new Set(S.flats.map((f) => f.tower))];
   const count = (b, s) => list.filter(({ f, k }) => (!b || f.tower === b) && (!s || k.status === s)).length;
   const status = STATUS[tab] ? tab : '';
@@ -27,9 +34,9 @@ export async function kyr(el, tab) {
     const b = el.querySelector('#kb').value, t = el.querySelector('#kq').value.trim().toLowerCase();
     const shown = list.filter(({ f, k }) => (!b || f.tower === b) && (!status || k.status === status)
       && (!t || [flatLabel(f), k.occupant_name, k.occupant_phone, k.owner_name, k.owner_phone, k.alt_phone].join(' ').toLowerCase().includes(t)));
-    el.querySelector('#krows').innerHTML = html`${shown.length ? shown.slice(0, 200).map(({ f, k }) => html`<div class="row" data-act="open" data-id="${f.id}">
+    el.querySelector('#krows').innerHTML = html`${shown.length ? shown.slice(0, 200).map(({ f, k, vs }) => html`<div class="row" data-act="open" data-id="${f.id}">
       <div class="grow"><div class="title">${flatLabel(f)} <span class="muted">· ${k.occupant_name || k.owner_name || 'No details'}</span></div>
-        <div class="sub">${[k.occupant_phone, k.occupancy === 'tenant' ? `Tenant · owner ${k.owner_name || '?'}` : k.occupancy === 'owner' ? 'Owner' : ''].filter(Boolean).join(' · ')}</div></div>
+        <div class="sub">${[k.occupant_phone, k.occupancy === 'tenant' ? `Tenant · owner ${k.owner_name || '?'}` : k.occupancy === 'owner' ? 'Owner' : '', vs.length ? `${vs.length} vehicle${vs.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</div></div>
       <div class="end">${chip(...STATUS[k.status])}</div></div>`) : empty('users', 'No flats match')}
       ${shown.length > 200 ? html`<p class="sub center">Showing 200 of ${shown.length}. Pick a block or search to narrow.</p>` : ''}`;
   };
@@ -37,8 +44,8 @@ export async function kyr(el, tab) {
 
   on(el, {
     open: ({ id }) => editKyr(list.find(({ f }) => f.id === Number(id)), reload),
-    csv: () => downloadCsv('kyr-register.csv', [['Flat', 'Status', 'Occupancy', 'Occupant', 'Occupant phone', 'Owner', 'Owner phone', 'Alternate phone', 'EB bill name', 'Property tax name', 'Form issued', 'Submitted', 'Note'],
-      ...list.map(({ f, k }) => [flatLabel(f), STATUS[k.status][0], k.occupancy || '', k.occupant_name, k.occupant_phone, k.owner_name, k.owner_phone, k.alt_phone, k.eb_name, k.tax_name, k.issued_on, k.submitted_on, k.note])]),
+    csv: () => downloadCsv('kyr-register.csv', [['Flat', 'Status', 'Occupancy', 'Occupant', 'Occupant phone', 'Owner', 'Owner phone', 'Alternate phone', 'EB bill name', 'Property tax name', 'Form issued', 'Submitted', 'Note', 'Vehicles'],
+      ...list.map(({ f, k, vs }) => [flatLabel(f), STATUS[k.status][0], k.occupancy || '', k.occupant_name, k.occupant_phone, k.owner_name, k.owner_phone, k.alt_phone, k.eb_name, k.tax_name, k.issued_on, k.submitted_on, k.note, vs.map((v) => v.plate).join(' ')])]),
   });
 }
 
@@ -55,14 +62,14 @@ const fields = (k) => html`
 const values = (v) => Object.fromEntries(['occupancy', 'occupant_name', 'occupant_phone', 'owner_name', 'owner_phone', 'alt_phone', 'eb_name', 'tax_name']
   .map((n) => [n, (v[n] || '').trim() || null]));
 
-function editKyr({ f, k }, reload) {
+function editKyr({ f, k, vs }, reload) {
   const p = sheet(html`<h2>${flatLabel(f)}</h2>${k.updated_at ? html`<p class="muted">Updated ${fmtDate(k.updated_at)}</p>` : ''}<form class="stack">
     <label class="field"><span>Status</span><select name="status">${Object.entries(STATUS).map(([s, [t]]) => html`<option value="${s}" ${s === k.status ? 'selected' : ''}>${t}</option>`)}</select></label>
     ${fields(k)}
     <div class="grid2"><label class="field"><span>Form issued on</span><input type="date" name="issued_on" value="${k.issued_on || ''}"></label>
       <label class="field"><span>Submitted on</span><input type="date" name="submitted_on" value="${k.submitted_on || ''}"></label></div>
     <label class="field"><span>Note</span><input name="note" value="${k.note || ''}" maxlength="200"></label>
-    <button class="btn primary big" type="submit">Save</button></form>`);
+    <button class="btn primary big" type="submit">Save</button></form>${vehicleList(vs)}`);
   onSubmit(p.querySelector('form'), async (v) => {
     await q(sb.from('kyr').upsert({ flat_id: f.id, status: v.status, ...values(v), issued_on: v.issued_on || null, submitted_on: v.submitted_on || null, note: v.note.trim() || null }));
     p.close(); toast(`${flatLabel(f)} saved`, 'ok'); reload();
@@ -72,12 +79,14 @@ function editKyr({ f, k }, reload) {
 async function myForm(el) {
   const f = S.flats.find((x) => x.id === S.me.flat_id);
   if (!f) { el.innerHTML = html`${empty('users', 'The KYR form is for residents with a flat.')}`; return; }
-  const k = (await q(sb.from('kyr').select('*').eq('flat_id', f.id))).at(0) || {};
+  const [k = {}] = await q(sb.from('kyr').select('*').eq('flat_id', f.id));
+  const vs = (await carsOf([f.id])).get(f.id) || [];
   el.innerHTML = html`<h2>KYR form · ${flatLabel(f)}</h2>
     <p class="muted">Know Your Resident details for the society office. Only Admin and EC members can see them.</p>
     ${k.status === 'submitted' ? html`<p class="banner ok">Submitted${k.submitted_on ? ` on ${fmtDate(k.submitted_on)}` : ''}. Update anything that has changed.</p>` : ''}
     <form class="card stack">${fields({ occupant_name: S.me.name, occupant_phone: S.me.phone, ...k })}
-      <button class="btn primary big" type="submit">${icon('check')}Submit KYR</button></form>`;
+      <button class="btn primary big" type="submit">${icon('check')}Submit KYR</button></form>
+    ${vehicleList(vs)}<a class="btn ghost" href="#/vehicles">${icon('car')}Add or change vehicles</a>`;
   onSubmit(el.querySelector('form'), async (v) => {
     const row = values(v);
     if (!row.occupancy || !row.occupant_name || !row.occupant_phone) return toast('Please fill in owner/tenant, your name and mobile', 'bad');
