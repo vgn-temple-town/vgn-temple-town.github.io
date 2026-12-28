@@ -77,6 +77,7 @@ export async function gate(el) {
       const e = await q(sb.rpc('use_pass', { p_code: input.value.trim(), p_gate: gateName() }));
       navigator.vibrate?.(80);
       toast(`✓ Pass OK · ${e.name} → ${flatLabel(flatById(e.flat_id))}`, 'ok');
+      if (e.plate && slots().length) parkSheet(e);
       input.value = ''; results.innerHTML = ''; input.focus();
     },
     move: ({ id, dir }) => {
@@ -120,7 +121,30 @@ function search(text, out) {
 
 const QUICK = { delivery: ['Swiggy', 'Zomato', 'Amazon', 'Flipkart', 'Blinkit', 'Zepto', 'BigBasket'], cab: ['Uber', 'Ola', 'Rapido'], service: ['Plumber', 'Electrician', 'Maid', 'Cook', 'Carpenter'] };
 
-function visitorForm(kind, plateNo) {
+// ---------------------------------------------------------------- visitor parking
+
+const slots = () => S.settings.visitor_slots || [];
+async function freeSlots() {
+  const taken = await q(sb.from('gate_log').select('parking').in('status', ['waiting', 'inside']).not('parking', 'is', null));
+  const t = new Set(taken.map((r) => r.parking));
+  return slots().filter((s) => !t.has(s));
+}
+const slotPicker = (free, cur = '') => html`<label class="field"><span>Visitor parking · ${free.length} of ${slots().length} free</span><select name="parking">
+  <option value="">No parking needed</option>${[...new Set([cur, ...free].filter(Boolean))].map((s) => html`<option ${s === cur ? 'selected' : ''}>${s}</option>`)}</select></label>`;
+
+async function parkSheet(e, done) {
+  const free = await freeSlots();
+  const p = sheet(html`<h2>Parking for ${e.name || 'visitor'}</h2><form class="stack">${plate(e.plate)}
+    ${free.length || e.parking ? '' : html`<div class="banner bad">${icon('alert')}<span><b>Visitor parking is full</b></span></div>`}
+    ${slotPicker(free, e.parking)}<button class="btn primary big" type="submit">Save</button></form>`);
+  onSubmit(p.querySelector('form'), async (v) => {
+    await q(sb.from('gate_log').update({ parking: v.parking || null }).eq('id', e.id));
+    p.close(); toast(v.parking ? `Park in ${v.parking}` : 'No parking', 'ok'); done?.();
+  });
+}
+
+async function visitorForm(kind, plateNo) {
+  const free = slots().length ? await freeSlots() : null;
   const [label] = KINDS[kind];
   const p = sheet(html`<h2>${label} entry</h2><form class="stack">
     <label class="field"><span>Flat</span><input name="flat" list="flat-list" required placeholder="e.g. A-101" autocapitalize="characters" autocomplete="off">
@@ -129,6 +153,7 @@ function visitorForm(kind, plateNo) {
     ${QUICK[kind] ? html`<div class="quick">${QUICK[kind].map((c) => html`<button type="button" class="chip-btn" data-act="pick" data-v="${c}">${c}</button>`)}</div>` : ''}
     <div class="grid2"><label class="field"><span>Mobile</span><input name="phone" type="tel" inputmode="tel"></label>
     <label class="field"><span>Vehicle no.</span><input name="plate" class="upper" value="${plateNo}" autocapitalize="characters"></label></div>
+    ${free ? slotPicker(free) : ''}
     <label class="photo-pick"><input type="file" name="photo" accept="image/*" capture="environment">${icon('scan')}<span>Take visitor photo</span></label>
     <button class="btn primary big" type="submit">Ask resident for approval</button></form>`);
   const form = p.querySelector('form');
@@ -138,7 +163,7 @@ function visitorForm(kind, plateNo) {
     const flat = S.flats.find((f) => flatLabel(f).toUpperCase() === v.flat.trim().toUpperCase());
     if (!flat) return toast('Pick a flat from the list', 'bad');
     const photo = await uploadPhoto(form.photo.files[0], 'gate', flat.id);
-    const e = await q(sb.from('gate_log').insert({ kind, name: v.name.trim(), phone: v.phone || null, plate: v.plate || null, flat_id: flat.id, photo, gate: gateName(), status: 'waiting' }).select('id').single());
+    const e = await q(sb.from('gate_log').insert({ kind, name: v.name.trim(), phone: v.phone || null, plate: v.plate || null, parking: v.parking || null, flat_id: flat.id, photo, gate: gateName(), status: 'waiting' }).select('id').single());
     notify('entry', e.id);
     p.close();
     toast(`Asked ${flatLabel(flat)} for approval`, 'ok');
@@ -164,20 +189,23 @@ export async function inside(el) {
   const visitors = list.filter((e) => e.kind !== 'resident_vehicle');
   const cars = list.filter((e) => e.kind === 'resident_vehicle');
   const over = visitors.filter((e) => e.in_at && Date.now() - new Date(e.in_at) > limit);
+  const parked = slots().length ? (await freeSlots()).length : null;
   el.innerHTML = html`
     <div class="stats"><div class="stat"><b>${visitors.length}</b><span>Visitors inside</span></div>
       <div class="stat ${over.length ? 'bad' : ''}"><b>${over.length}</b><span>Overstaying</span></div>
-      <div class="stat"><b>${cars.length}</b><span>Resident vehicles</span></div></div>
+      <div class="stat"><b>${cars.length}</b><span>Resident vehicles</span></div>
+      ${parked === null ? '' : html`<div class="stat ${parked ? '' : 'bad'}"><b>${parked}/${slots().length}</b><span>Visitor parking free</span></div>`}</div>
     <h3 class="section">Visitors</h3>
     <div class="card list">${visitors.length ? visitors.map((e) => {
       const late = over.includes(e);
-      return html`<div class="${late ? 'late' : ''}">${entryRow(e, html`${late ? chip(`Over ${ago(e.in_at)}`, 'bad') : html`<div class="sub">${ago(e.in_at)}</div>`}<button class="btn ghost small" data-act="exit" data-id="${e.id}">${icon('out')}Exit</button>`)}</div>`;
+      return html`<div class="${late ? 'late' : ''}">${entryRow(e, html`${late ? chip(`Over ${ago(e.in_at)}`, 'bad') : html`<div class="sub">${ago(e.in_at)}</div>`}${parked === null ? '' : html`<button class="btn ghost small" data-act="park" data-id="${e.id}">${e.parking ? `P ${e.parking}` : 'Park'}</button>`}<button class="btn ghost small" data-act="exit" data-id="${e.id}">${icon('out')}Exit</button>`)}</div>`;
     }) : empty('users', 'No visitors inside')}</div>
     <h3 class="section">Resident vehicles inside</h3>
     <div class="card list">${cars.length ? cars.map((e) => html`<div class="row"><div class="grow">${plate(e.plate)}<div class="sub">${flatLabel(e.flats)} · in since ${fmtDT(e.in_at)}</div></div>
       <button class="btn ghost small" data-act="vout" data-id="${e.vehicle_id}">${icon('out')}Out</button></div>`) : empty('car', 'None recorded')}</div>`;
   on(el, {
     exit: async ({ id }) => { await q(sb.from('gate_log').update({ status: 'out', out_at: new Date().toISOString() }).eq('id', id)); inside(el).then(() => loadPhotos(el)); },
+    park: ({ id }) => parkSheet(visitors.find((e) => e.id === Number(id)), () => inside(el).then(() => loadPhotos(el))),
     vout: async ({ id }) => { const e = cars.find((c) => c.vehicle_id === Number(id)); await move({ id: Number(id), plate: e.plate, flats: e.flats }, 'out'); inside(el); },
   });
 }

@@ -86,8 +86,10 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await admin.goto(APP + '#/admin/settings');
   await admin.fill('input[name=society_name]', 'Green Meadows');
   await admin.fill('input[name=upi_id]', 'greenmeadows@okhdfcbank');
+  await admin.fill('input[name=visitor_slots]', 'v1-v2');
   await admin.click('text=Save settings');
   await toast(admin, 'Settings saved');
+  assert.equal(sql(`select array_to_string(visitor_slots, ',') from settings`), 'V1,V2', 'slot range expanded');
 
   // --- resident and guard sign up, admin approves both
   await signIn(res, mail('res'));
@@ -150,6 +152,14 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await guard.fill('#gq', code);
   await guard.click('[data-act=pass]');
   await toast(guard, 'Pass OK');
+  // guest drove in: guard gives a visitor parking slot
+  await guard.waitForSelector('.sheet select[name=parking]');
+  assert.match(await guard.textContent('.sheet'), /2 of 2 free/);
+  await guard.selectOption('.sheet select[name=parking]', 'V1');
+  await guard.click('.sheet button[type=submit]');
+  await toast(guard, 'Park in V1');
+  assert.equal(sql(`select parking from gate_log where name='Meena Aunty'`), 'V1');
+  assert.throws(() => sql(`insert into gate_log (kind, name, flat_id, status, parking) values ('guest', 'Dup', (select flat_id from gate_log where name='Meena Aunty'), 'inside', 'V1')`), 'one visitor per slot');
 
   // --- guard: delivery needs resident approval (realtime)
   await res.goto(APP + '#/home');
@@ -157,6 +167,8 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await guard.click('[data-kind=delivery]');
   await guard.fill('.sheet input[name=flat]', `${tower}-101`);
   await guard.click('.sheet [data-v=Swiggy]');
+  assert.match(await guard.textContent('.sheet select[name=parking]'), /^\s*No parking needed\s*V2$/, 'taken slot not offered');
+  await guard.selectOption('.sheet select[name=parking]', 'V2');
   await guard.shot('07-guard-visitor-form');
   await guard.click('text=Ask resident for approval');
   await toast(guard, 'for approval');
@@ -171,9 +183,16 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   // --- inside now + exit
   await guard.goto(APP + '#/inside');
   await guard.waitForSelector('text=Swiggy');
+  assert.match(await guard.textContent('.stats'), /0\/2\s*Visitor parking free/);
   await guard.shot('08-guard-inside');
   await guard.click('.row:has-text("Swiggy") [data-act=exit]');
   await guard.waitForSelector('text=Meena Aunty');
+  await guard.waitForSelector('.stats:has-text("1/2")');
+  await guard.click('[data-act=park]:has-text("P V1")');
+  await guard.selectOption('.sheet select[name=parking]', 'V2');
+  await guard.click('.sheet button[type=submit]');
+  await toast(guard, 'Park in V2');
+  await guard.waitForSelector('[data-act=park]:has-text("P V2")');
   assert.equal(sql(`select status from gate_log where name='Swiggy' and flat_id=(select id from flats where tower='${tower}' and number='101')`), 'out');
 
   // --- SOS reaches the guard

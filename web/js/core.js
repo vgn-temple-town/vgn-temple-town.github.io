@@ -106,6 +106,7 @@ export const friendly = (e) => {
   const m = e?.message || String(e);
   if (isNetErr(e)) return 'No internet connection';
   if (/duplicate key.*plate/i.test(m)) return 'This vehicle is already registered';
+  if (/gate_log_parking_taken/i.test(m)) return 'That parking slot was just taken. Pick another';
   if (/duplicate key/i.test(m)) return 'This already exists';
   if (/row-level security|permission denied/i.test(m)) return 'You are not allowed to do that';
   return m;
@@ -158,7 +159,7 @@ export const STATUS = { waiting: ['Waiting', 'warn'], denied: ['Denied', 'bad'],
 export function entryRow(e, actions = '') {
   const [label, ic] = KINDS[e.kind] || ['Visit', 'user'];
   const [st, stk] = STATUS[e.status] || [e.status, ''];
-  const times = [e.in_at && `In ${fmtDT(e.in_at)}`, e.out_at && `Out ${fmtDT(e.out_at)}`].filter(Boolean).join(' · ') || fmtDT(e.created_at);
+  const times = [e.in_at && `In ${fmtDT(e.in_at)}`, e.out_at && `Out ${fmtDT(e.out_at)}`, e.parking && `Parking ${e.parking}`].filter(Boolean).join(' · ') || fmtDT(e.created_at);
   return html`<div class="row">
     ${e.photo ? html`<img class="avatar" data-photo="${e.photo}" alt="">` : html`<div class="avatar ic-${e.kind}">${icon(ic)}</div>`}
     <div class="grow">
