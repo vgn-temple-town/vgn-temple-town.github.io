@@ -239,3 +239,22 @@ textarea { resize: vertical; }
 #due-bar .banner { margin: 10px 16px 0; width: auto; }
 .banner.ok { background: var(--ok-soft, #e7f7ee); color: var(--ok); cursor: default; }
 details.card summary { cursor: pointer; padding: 4px 0 8px; } details.card[open] summary { margin-bottom: 6px; }
+
+/* ---------- sports dashboard charts: every bar and box is a filter button */
+:root { --viz: #4f46e5; } @media (prefers-color-scheme: dark) { :root { --viz: #818cf8; } }
+.vgrid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0 14px; }
+.vbars button, .vcols button, .vheat button { border: 0; background: none; color: var(--ink); font: 600 .86rem var(--font); padding: 0; cursor: pointer; transition: opacity .2s; }
+.vbars button { display: grid; grid-template-columns: 84px 1fr 34px; align-items: center; gap: 8px; width: 100%; min-height: 44px; text-align: left; }
+.vbars i { height: 20px; width: max(2px, calc(var(--v) * 100%)); background: var(--viz); border-radius: 0 4px 4px 0; transition: width .35s; } .vbars b { text-align: right; }
+.vcols { display: flex; align-items: flex-end; gap: 2px; }
+.vcols button { flex: 1; min-width: 0; max-width: 56px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 168px; }
+.vcols i { width: 72%; max-width: 24px; height: max(2px, calc(var(--v) * 112px)); background: var(--viz); border-radius: 4px 4px 0 0; transition: height .35s; }
+.vcols span { color: var(--muted); font-size: .76rem; line-height: 1.15; min-height: 2.3em; text-align: center; }
+.vheat { display: grid; grid-template-columns: minmax(66px, auto) repeat(6, minmax(0, 1fr)); gap: 2px; align-items: center; text-align: center; font-size: .72rem; color: var(--muted); }
+.vheat .name { text-align: left; color: var(--ink); font-weight: 600; }
+.vheat button { min-height: 44px; border-radius: 6px; background: color-mix(in srgb, var(--viz) calc(var(--v) * 60% + 5%), var(--card)); transition: opacity .2s, background .35s; }
+.vheat [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); } .vbars [aria-pressed=true], .vcols [aria-pressed=true] span { font-weight: 800; color: var(--ink); }
+.vbars .faded, .vcols .faded, .vheat .faded { opacity: .35; }
+@media (hover: hover) { .vbars button:hover i, .vcols button:hover i { filter: brightness(1.15); } .vbars .faded:hover, .vcols .faded:hover, .vheat .faded:hover { opacity: .7; } }
+.vpicked { position: sticky; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px; margin: 0 -14px 8px; padding: 6px 18px; background: var(--bg); }
+@media (prefers-reduced-motion: reduce) { .vbars *, .vcols *, .vheat * { transition: none !important; } }

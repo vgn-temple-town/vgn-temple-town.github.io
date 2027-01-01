@@ -378,6 +378,7 @@ end $$;
 -- sports: the public can only enrol; only Admin/EC read or remove
 do $$
 begin
+  update settings set sports_whatsapp = null;
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   perform set_config('role', 'anon', true);
   assert sports_enroll('Kids', '{Chess,Carrom}', ' Anu  R ', 9, 'a', '101', '+91 98400 00001') = '{Chess,Carrom}', 'public can enrol';
