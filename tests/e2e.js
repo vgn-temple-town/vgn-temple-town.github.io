@@ -127,6 +127,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await res.click('[data-act=new]');
   await res.fill('input[name=guest_name]', 'Meena Aunty');
   await res.fill('input[name=plate]', 'KA01XY9999');
+  await res.check('input[name=needs_parking]');
   await res.click('text=Create pass');
   const code = (await res.textContent('.code-lg')).replace(/\s/g, '');
   assert.match(code, /^\d{6}$/);
@@ -154,6 +155,7 @@ const toast = (p, text) => p.waitForSelector(`.toast:has-text("${text}")`, { tim
   await toast(guard, 'Pass OK');
   // guest drove in: guard gives a visitor parking slot
   await guard.waitForSelector('.sheet select[name=parking]');
+  await guard.waitForSelector('.sheet >> text=Resident asked for visitor parking');
   assert.match(await guard.textContent('.sheet'), /2 of 2 free/);
   await guard.selectOption('.sheet select[name=parking]', 'V1');
   await guard.click('.sheet button[type=submit]');

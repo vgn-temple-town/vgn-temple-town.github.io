@@ -77,7 +77,7 @@ export async function gate(el) {
       const e = await q(sb.rpc('use_pass', { p_code: input.value.trim(), p_gate: gateName() }));
       navigator.vibrate?.(80);
       toast(`✓ Pass OK · ${e.name} → ${flatLabel(flatById(e.flat_id))}`, 'ok');
-      if (e.plate && slots().length) parkSheet(e);
+      if ((e.plate || e.note === 'Parking requested') && slots().length) parkSheet(e);
       input.value = ''; results.innerHTML = ''; input.focus();
     },
     move: ({ id, dir }) => {
@@ -135,6 +135,7 @@ const slotPicker = (free, cur = '') => html`<label class="field"><span>Visitor p
 async function parkSheet(e, done) {
   const free = await freeSlots();
   const p = sheet(html`<h2>Parking for ${e.name || 'visitor'}</h2><form class="stack">${plate(e.plate)}
+    ${e.note === 'Parking requested' ? html`<div class="banner info">${icon('car')}<span><b>Resident asked for visitor parking</b></span></div>` : ''}
     ${free.length || e.parking ? '' : html`<div class="banner bad">${icon('alert')}<span><b>Visitor parking is full</b></span></div>`}
     ${slotPicker(free, e.parking)}<button class="btn primary big" type="submit">Save</button></form>`);
   onSubmit(p.querySelector('form'), async (v) => {

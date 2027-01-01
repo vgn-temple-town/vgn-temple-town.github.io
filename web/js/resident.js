@@ -69,7 +69,7 @@ export async function passes(el) {
     <div class="card list">${list.length ? list.map((p) => html`<div class="row" data-act="show" data-id="${p.id}">
       <div class="avatar">${icon('ticket')}</div>
       <div class="grow"><div class="title">${p.guest_name}</div>
-        <div class="sub">${plate(p.plate)} Valid till ${fmtDT(p.valid_to)}</div></div>
+        <div class="sub">${plate(p.plate)} Valid till ${fmtDT(p.valid_to)}${p.needs_parking ? ' · Parking requested' : ''}</div></div>
       <div class="end"><span class="code-sm">${p.code}</span>${p.used_at && !p.multi_use ? chip('Used', '') : chip(p.multi_use ? 'Multi-use' : 'Active', 'ok')}</div>
     </div>`) : empty('ticket', 'No active passes. Create one before your guest arrives.')}</div>`;
   on(el, {
@@ -85,6 +85,7 @@ function newPass(done) {
     <label class="field"><span>Vehicle number (optional)</span><input name="plate" class="upper" placeholder="KA 01 AB 1234" autocapitalize="characters"></label>
     <label class="field"><span>Valid for</span><select name="valid">
       <option value="today">Today</option><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select></label>
+    <label class="check"><input type="checkbox" name="needs_parking"> Guest needs visitor parking</label>
     <label class="check"><input type="checkbox" name="multi_use"> Can be used many times (e.g. a relative staying over)</label>
     <button class="btn primary big" type="submit">Create pass</button></form>`);
   onSubmit(p.querySelector('form'), async (v) => {
@@ -92,7 +93,7 @@ function newPass(done) {
     if (v.valid === 'today') to.setHours(23, 59, 59, 0); else to.setDate(to.getDate() + Number(v.valid));
     const row = await q(sb.from('passes').insert({
       flat_id: myFlat(), created_by: S.me.id, guest_name: v.guest_name.trim(), guest_phone: v.guest_phone || null,
-      plate: normPlate(v.plate) || null, valid_to: to.toISOString(), multi_use: !!v.multi_use,
+      plate: normPlate(v.plate) || null, valid_to: to.toISOString(), multi_use: !!v.multi_use, needs_parking: !!v.needs_parking,
     }).select().single());
     p.close();
     showPass(row, done);
@@ -106,7 +107,7 @@ function showPass(p, done) {
     <h2>${p.guest_name}</h2>
     <div class="qr">${qrSvg(p.code, 8)}</div>
     <div class="code-lg">${p.code.slice(0, 3)} ${p.code.slice(3)}</div>
-    <p class="muted small">Valid till ${fmtDT(p.valid_to)}${p.multi_use ? ' · multi-use' : ''}</p>
+    <p class="muted small">Valid till ${fmtDT(p.valid_to)}${p.multi_use ? ' · multi-use' : ''}${p.needs_parking ? ' · parking requested' : ''}</p>
     <div class="row-btns">
       <a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/${(p.guest_phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(msg)}">${icon('share')}WhatsApp</a>
       ${navigator.share ? html`<button class="btn ghost" data-act="share">${icon('share')}Share</button>` : ''}
