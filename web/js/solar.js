@@ -30,7 +30,7 @@ export async function solar(el) {
   const pick = {};
   let text = '';
   const passing = (...skip) => rows.filter((r) => Object.keys(pick).every((d) => skip.includes(d) || !pick[d] || dims[d].of(r) === pick[d])
-    && (!text || `${r.name} ${r.phone} ${r.vendor_name || ''} ${flatLabel(r.flats)}`.toLowerCase().includes(text)));
+    && (!text || `${r.name} ${r.phone} ${r.email || ''} ${r.vendor_name || ''} ${flatLabel(r.flats)}`.toLowerCase().includes(text)));
 
   el.innerHTML = html`<div class="page-head"><h2>Rooftop solar</h2><button class="btn ghost small" data-act="csv">Export</button></div>
     <div class="stats"><button class="stat" data-act="only" data-d="choice" data-k="yes"><b id="n-yes"></b><span>Opting in</span></button><button class="stat" data-act="only" data-d="noc" data-k="given"><b id="n-noc"></b><span>NOCs given</span></button><button class="stat" data-act="left"><b id="n-left"></b><span>Yet to reply</span></button></div>
@@ -75,6 +75,7 @@ export async function solar(el) {
         ${r.concern ? html`<div class="sub">Concern: ${r.concern}</div>` : ''}
         ${r.choice === 'yes' ? html`<div class="sub">${line(r)}</div><div class="sub">${eb(r)}</div>` : ''}
         <div class="sub">${r.phone} · ${fmtDT(r.updated_at)}</div>
+        ${r.email ? html`<div class="sub" style="overflow-wrap:anywhere"><a href="mailto:${r.email}">${r.email}</a></div>` : ''}
         ${differs(r) ? html`<div class="sub bad-text">Phone differs from the owner's in the KYR register</div>` : ''}</div>
       <a class="btn small" href="tel:${r.phone}" aria-label="Call ${r.name}">${icon('phone')}Call</a>
       <button class="btn danger-ghost small" data-act="del" data-id="${r.flat_id}" aria-label="Remove the answer of ${flatLabel(r.flats)}">${icon('trash')}</button></div>`) : empty('users', rows.length ? 'No replies match' : 'No replies yet. Share the link to start.')}
@@ -101,8 +102,8 @@ export async function solar(el) {
     left: () => details('Homes yet to reply', leftList(), acts),
     clear: () => { Object.keys(pick).forEach((d) => { pick[d] = ''; }); draw(); },
     copy: async () => { try { await navigator.clipboard.writeText(LINK); toast('Link copied', 'ok'); } catch { toast('Press and hold the link to copy it', 'bad'); } },
-    csv: () => downloadCsv('solar.csv', [['Block', 'Door', 'Owner', 'Phone', 'Solar', 'NOC', 'Concern', 'Capacity kW', 'Vendor', 'Vendor name', 'Vendor phone', 'Payment', 'EB number', 'EB name', 'Units per bill', 'Sanctioned load kW', 'Phase', 'Phone differs from KYR', 'Updated'],
-      ...passing().map((r) => [r.flats.tower, r.flats.number, safe(r.name), r.phone, CHOICE[r.choice], NOC[r.noc], safe(r.concern), r.kw ?? '', VENDOR[r.vendor] || '', safe(r.vendor_name), r.vendor_phone || '', PAYMENT[r.payment] || '',
+    csv: () => downloadCsv('solar.csv', [['Block', 'Door', 'Owner', 'Phone', 'Email', 'Solar', 'NOC', 'Concern', 'Capacity kW', 'Vendor', 'Vendor name', 'Vendor phone', 'Payment', 'EB number', 'EB name', 'Units per bill', 'Sanctioned load kW', 'Phase', 'Phone differs from KYR', 'Updated'],
+      ...passing().map((r) => [r.flats.tower, r.flats.number, safe(r.name), r.phone, safe(r.email), CHOICE[r.choice], NOC[r.noc], safe(r.concern), r.kw ?? '', VENDOR[r.vendor] || '', safe(r.vendor_name), r.vendor_phone || '', PAYMENT[r.payment] || '',
         r.eb_number ? `'${r.eb_number}` : '', safe(r.eb_name), r.eb_units ?? '', r.load_kw ?? '', r.phase ?? '', differs(r) ? 'Yes' : '', fmtDT(r.updated_at)])]),
     del: async ({ id }) => {
       const r = rows.find((x) => x.flat_id === Number(id));

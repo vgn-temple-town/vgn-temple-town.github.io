@@ -11,6 +11,7 @@ function form() {
       <label class="field"><span>Door number</span><input name="door" inputmode="numeric" required pattern="[1-4][0-9]{2}" maxlength="3" title="3 digits, like 204" placeholder="204"></label></div>
     <label class="field"><span>Owner's name</span><input name="name" required minlength="2" maxlength="60" autocomplete="name"></label>
     <label class="field"><span>Owner's phone number</span><input name="phone" type="tel" inputmode="tel" required pattern="[0-9+ \\-]{10,16}" title="10-digit mobile number" autocomplete="tel"></label>
+    <label class="field"><span>Owner's email (optional)</span><input name="email" type="email" maxlength="120" autocomplete="email"></label>
     <label class="check"><input type="checkbox" required>I am the owner of this home</label>
     <fieldset><legend>Are you opting for solar panels?</legend>${opts('choice', { yes: 'Yes, I am opting in', maybe: 'I need more details first', no: 'No, I am not opting in' })}</fieldset>
 

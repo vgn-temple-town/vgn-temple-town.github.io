@@ -9,7 +9,7 @@ import { invoices } from './accounts.js';
 import { ledger, contracts, dueItems, localDate } from './ledger.js';
 import { kyr } from './kyr.js';
 import { sports } from './sports.js?v=2';
-import { solar } from './solar.js?v=2';
+import { solar } from './solar.js?v=3';
 
 const app = document.getElementById('app');
 const routes = {

@@ -424,7 +424,8 @@ begin
   perform set_config('role', 'anon', true);
   assert solar_submit(base) = 'saved', 'public can answer';
   assert solar_submit(yes || '{"phone":"+91 98400 00001","eb_number":"09-123-456-789","phase":"3"}') = 'updated', 'same phone can change the answer';
-  assert solar_submit(yes || '{"kw":"5"}') = 'updated', '5 kW is offered';
+  assert solar_submit(yes || '{"kw":"5","email":" Owner@Example.com "}') = 'updated', '5 kW is offered, email taken';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"email":"not an email"}')), 'email must look right';
   assert solar_submit(yes || '{"eb_number":"","kw":""}') = 'updated', 'same phone again, EB left blank';
   assert pg_temp.fails(format('select solar_submit(%L)', base || '{"phone":"9840000002"}')), 'another phone cannot change it';
   assert pg_temp.fails(format('select solar_submit(%L)', base || '{"door":"999"}')), 'door must exist';
@@ -438,7 +439,7 @@ begin
   assert pg_temp.fails('select * from solar_optins'), 'public cannot read answers';
   assert pg_temp.fails('delete from solar_optins'), 'public cannot remove answers';
   perform pg_temp.as_root();
-  assert (select count(*) = 1 and bool_and(eb_number = '09123456789' and phase = 3 and kw is null and choice = 'yes') from solar_optins), 'one row per flat, EB details kept';
+  assert (select count(*) = 1 and bool_and(email = 'owner@example.com' and eb_number = '09123456789' and phase = 3 and kw is null and choice = 'yes') from solar_optins), 'one row per flat, EB details kept';
 
   perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
   assert (select count(*) from solar_optins) = 0, 'resident cannot read answers';
