@@ -415,4 +415,46 @@ begin
   raise notice 'ALL SPORTS CHECKS PASSED';
 end $$;
 
+-- solar: an owner answers once per flat and can change it only from the same phone; only Admin/EC read or remove
+do $$
+declare base jsonb := '{"block":"A","door":"101","name":"Owner One","phone":"9840000001","choice":"no","noc":"will"}';
+  yes jsonb := base || '{"choice":"yes","vendor":"association","payment":"own","kw":"2"}';
+begin
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+  assert solar_submit(base) = 'saved', 'public can answer';
+  assert solar_submit(yes || '{"phone":"+91 98400 00001","eb_number":"09-123-456-789","phase":"3"}') = 'updated', 'same phone can change the answer';
+  assert solar_submit(yes || '{"eb_number":"","kw":""}') = 'updated', 'same phone again, EB left blank';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"phone":"9840000002"}')), 'another phone cannot change it';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"door":"999"}')), 'door must exist';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"phone":"123"}')), 'phone must be valid';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"choice":"later"}')), 'choice must be known';
+  assert pg_temp.fails(format('select solar_submit(%L)', base - 'noc')), 'NOC answer is required';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"noc":"concern"}')), 'a concern needs words';
+  assert pg_temp.fails(format('select solar_submit(%L)', base || '{"choice":"yes"}')), 'opting in needs vendor and payment';
+  assert pg_temp.fails(format('select solar_submit(%L)', yes || '{"vendor":"own"}')), 'own vendor needs a name';
+  assert pg_temp.fails(format('select solar_submit(%L)', yes || '{"kw":"9"}')), 'capacity must be offered';
+  assert pg_temp.fails('select * from solar_optins'), 'public cannot read answers';
+  assert pg_temp.fails('delete from solar_optins'), 'public cannot remove answers';
+  perform pg_temp.as_root();
+  assert (select count(*) = 1 and bool_and(eb_number = '09123456789' and phase = 3 and kw is null and choice = 'yes') from solar_optins), 'one row per flat, EB details kept';
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from solar_optins) = 0, 'resident cannot read answers';
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert (select count(*) from solar_optins) = 0, 'guard cannot read answers';
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+  assert (select count(*) from solar_optins) = 1, 'admin reads answers';
+  assert pg_temp.fails('update solar_optins set choice = ''no'''), 'nobody edits an owner''s answer';
+  delete from solar_optins;
+  assert (select count(*) from solar_optins) = 0, 'admin removes an answer';
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+  perform solar_submit(yes || '{"eb_number":"09123456789"}');
+  perform solar_submit(base);
+  perform pg_temp.as_root();
+  assert (select eb_number is null and vendor is null and choice = 'no' from solar_optins), 'changing to no clears the solar details';
+  raise notice 'ALL SOLAR CHECKS PASSED';
+end $$;
+
 rollback;

@@ -284,7 +284,7 @@ async function blacklist(el) {
 // Every table with society data, and the key it is paged by. push_subs is left out: device addresses, useless in a restore.
 const BACKUP = [['settings', ['id']], ['flats', ['id']], ['members', ['id']], ['kyr', ['flat_id']], ['vehicles', ['id']], ['blacklist', ['plate']], ['passes', ['id']],
   ['gate_log', ['id']], ['notices', ['id']], ['complaints', ['id']], ['bills', ['id']], ['sos', ['id']], ['workers', ['id']], ['posts', ['id']],
-  ['attendance', ['id']], ['cheques', ['id']], ['invoices', ['id']], ['invoice_reviews', ['invoice_id', 'member_id']], ['ledger_entries', ['id']], ['contracts', ['id']], ['sports_entries', ['id']]];
+  ['attendance', ['id']], ['cheques', ['id']], ['invoices', ['id']], ['invoice_reviews', ['invoice_id', 'member_id']], ['ledger_entries', ['id']], ['contracts', ['id']], ['sports_entries', ['id']], ['solar_optins', ['flat_id']]];
 
 // "V1-V3, G5" -> V1 V2 V3 G5 (a range keeps its letters; at most 300 slots)
 export const parseSlots = (t) => [...new Set(t.toUpperCase().split(/[\s,]+/).filter(Boolean).flatMap((s) => {

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4338ca">
+  <meta name="description" content="Temple Town owners: say whether you are opting for rooftop solar and give your NOC status.">
+  <meta property="og:title" content="Temple Town Rooftop Solar">
+  <meta property="og:description" content="Every owner, please answer once: opting in or not, and your NOC status.">
+  <meta property="og:image" content="https://vgn-temple-town.github.io/icons/icon-512.png">
+  <title>Temple Town Rooftop Solar</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .sp-head { color: #fff; background: linear-gradient(135deg, #4338ca, #6d28d9); padding: 32px 18px 64px; }
+    .sp-head > div { max-width: 652px; margin: 0 auto; }
+    .sp-head h1 { font-size: clamp(2rem, 9vw, 2.9rem); line-height: 1.05; margin: 0 0 10px; }
+    .sp-head p { margin: 0; }
+    main { margin-top: -48px; padding-bottom: 40px; }
+    [hidden] { display: none !important; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
+    .opts { display: grid; gap: 8px; }
+    .opts.three { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
+    .opts input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; }
+    .opts span { display: flex; align-items: center; min-height: 48px; height: 100%; padding: 8px 14px; border: 2px solid var(--line); border-radius: 14px; font-weight: 650; cursor: pointer; }
+    .opts.three span { justify-content: center; text-align: center; padding: 8px 6px; }
+    .opts input:checked + span { border-color: var(--brand); background: var(--soft); }
+    .opts input:focus-visible + span { outline: 3px solid var(--brand); outline-offset: 2px; }
+    .check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 650; } .check input { width: 22px; height: 22px; min-height: 0; flex: none; }
+  </style>
+</head>
+<body>
+  <header class="sp-head"><div><h1>Rooftop solar</h1><p>Temple Town owners, please answer once for each home, even if you are not opting in.</p></div></header>
+  <main id="view"></main>
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="js/solar-form.js"></script>
+</body>
+</html>
