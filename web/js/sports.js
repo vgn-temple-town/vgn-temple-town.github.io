@@ -1,6 +1,6 @@
 // Sports 2027 dashboard for Admin/EC. Residents enrol on the public page sports.html.
 import { sb, S, html, icon, toast, on, q, all, empty, onSubmit, flatLabel, fmtDT, confirmSheet, downloadCsv } from './core.js';
-import { chart, drawCharts, chips } from './charts.js';
+import { chart, drawCharts, chips, details, chosen } from './charts.js?v=2';
 import { SPORTS, ALL_SPORTS, GROUPS, groupOf } from './sports-list.js';
 
 const LINK = new URL('sports.html', location.href).href;
@@ -35,7 +35,7 @@ export async function sports(el) {
     ${GROUPS.filter((g) => SPORTS[g.split(' ')[0]].includes(s)).map((g) => html`<button class="vrow" data-act="cell" data-s="${s}" data-g="${g}"><span>${g}</span><b></b></button>`)}</div>`;
 
   el.innerHTML = html`<div class="page-head"><h2>Sports 2027</h2><button class="btn ghost small" data-act="csv">Export</button></div>
-    <div class="stats"><div class="stat"><b id="np"></b><span>Players</span></div><div class="stat"><b id="ne"></b><span>Entries</span></div><div class="stat"><b id="nh"></b><span>Homes</span></div></div>
+    <div class="stats"><button class="stat" data-act="show"><b id="np"></b><span>Players</span></button><button class="stat" data-act="show"><b id="ne"></b><span>Entries</span></button><button class="stat" data-act="show"><b id="nh"></b><span>Homes</span></button></div>
     <div class="vpicked" id="picked" aria-live="polite"></div>
     <div class="vgames">${ALL_SPORTS.map(game)}</div>${chart(dims, 'group')}${chart(dims, 'tower')}${chart(dims, 'day')}
     <h3 class="section">Players <span class="count" id="sn"></span></h3>
@@ -51,6 +51,12 @@ export async function sports(el) {
   // updates the same elements each time, so bars slide to their new length
   const people = (list) => new Set(list.map((r) => `${r.flat_id}|${r.name.toLowerCase()}`)).size;
   const homes = (list) => new Set(list.map((r) => r.flat_id)).size;
+  const listOf = (list) => html`${list.length ? list.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
+        <div class="title">${r.name}, ${r.age} <span class="muted">· ${flatLabel(r.flats)}</span></div>
+        <div class="sub">${r.group} · ${r.sport}</div><div class="sub">${r.phone} · ${fmtDT(r.created_at)}</div></div>
+      <a class="btn small" href="tel:${r.phone}" aria-label="Call ${r.name}">${icon('phone')}Call</a>
+      <button class="btn danger-ghost small" data-act="del" data-id="${r.id}" aria-label="Remove ${r.name} from ${r.sport}">${icon('trash')}</button></div>`) : empty('users', rows.length ? 'No entries match' : 'No entries yet. Share the link to start.')}
+      ${list.length > 200 ? html`<p class="sub center">Showing 200 of ${list.length}. Filter to narrow, or export.</p>` : ''}`;
   const draw = () => {
     const shown = passing();
     el.querySelector('#np').textContent = people(shown);
@@ -73,13 +79,8 @@ export async function sports(el) {
       const list = bySport.filter((r) => r.sport === p.dataset.info), n = homes(list), ages = list.map((r) => r.age);
       p.textContent = list.length ? `${n} ${n === 1 ? 'home' : 'homes'} · ages ${Math.min(...ages)}–${Math.max(...ages)}` : 'No entries yet';
     });
-    picked.innerHTML = chips(dims, pick, 'Tap a game or any bar to filter. Drag a 3D model to turn it.');
-    el.querySelector('#srows').innerHTML = html`${shown.length ? shown.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
-        <div class="title">${r.name}, ${r.age} <span class="muted">· ${flatLabel(r.flats)}</span></div>
-        <div class="sub">${r.group} · ${r.sport}</div><div class="sub">${r.phone} · ${fmtDT(r.created_at)}</div></div>
-      <a class="btn small" href="tel:${r.phone}" aria-label="Call ${r.name}">${icon('phone')}Call</a>
-      <button class="btn danger-ghost small" data-act="del" data-id="${r.id}" aria-label="Remove ${r.name} from ${r.sport}">${icon('trash')}</button></div>`) : empty('users', rows.length ? 'No entries match' : 'No entries yet. Share the link to start.')}
-      ${shown.length > 200 ? html`<p class="sub center">Showing 200 of ${shown.length}. Filter to narrow, or export.</p>` : ''}`;
+    picked.innerHTML = chips(dims, pick, 'Tap any game, row or bar to see who is in it.');
+    el.querySelector('#srows').innerHTML = listOf(shown);
   };
   el.querySelector('#sq').oninput = (e) => { text = e.target.value.trim().toLowerCase(); draw(); };
   draw();
@@ -95,9 +96,12 @@ export async function sports(el) {
     toast(url ? 'Link saved. Residents will see the Join button' : 'Join button removed', 'ok');
   });
 
-  on(el, {
-    pick: ({ d, k }) => { pick[d] = pick[d] === k ? '' : k; draw(); },
-    cell: ({ s, g }) => { const same = pick.sport === s && pick.group === g; pick.sport = same ? '' : s; pick.group = same ? '' : g; draw(); },
+  const show = () => { const list = passing(); details(chosen(dims, pick, 'All players'), html`<p class="muted">${people(list)} ${people(list) === 1 ? 'player' : 'players'} from ${homes(list)} ${homes(list) === 1 ? 'home' : 'homes'}</p>${list.length ? html`<button class="btn small" data-act="csv">Export this list</button>` : ''}<div class="card list" style="margin-top:10px">${listOf(list)}</div>`, acts); };
+  const acts = {
+    show,
+    pick: ({ d, k }) => { pick[d] = k; draw(); show(); },
+    cell: ({ s, g }) => { pick.sport = s; pick.group = g; draw(); show(); },
+    drop: ({ d }) => { pick[d] = ''; draw(); },
     clear: () => { Object.keys(pick).forEach((d) => { pick[d] = ''; }); draw(); },
     copy: async () => { try { await navigator.clipboard.writeText(LINK); toast('Link copied', 'ok'); } catch { toast('Press and hold the link to copy it', 'bad'); } },
     csv: () => downloadCsv('sports-2027.csv', [['Category', 'Game', 'Name', 'Age', 'Block', 'Door', 'Phone', 'Enrolled'],
@@ -105,9 +109,11 @@ export async function sports(el) {
       ...passing().map((r) => [r.group, r.sport, r.name.replace(/^[=+\-@]/, "'$&"), r.age, r.flats.tower, r.flats.number, r.phone, fmtDT(r.created_at)])]),
     del: async ({ id }) => {
       const r = rows.find((x) => x.id === Number(id));
-      if (!await confirmSheet('Remove entry?', `${r.name} (${flatLabel(r.flats)}) will be removed from ${r.group} ${r.sport}.`, 'Remove', 'danger')) return;
+      if (!await confirmSheet('Remove entry?', `${r.name} (${flatLabel(r.flats)}) will be removed from ${r.group} ${r.sport}.`, 'Remove', 'danger')) return false;
       await q(sb.from('sports_entries').delete().eq('id', r.id));
       toast('Entry removed', 'ok'); rows.splice(rows.indexOf(r), 1); draw();
+      return true;
     },
-  });
+  };
+  on(el, acts);
 }

@@ -1,6 +1,6 @@
 // Rooftop solar dashboard for Admin/EC. Owners answer on the public page solar.html.
 import { sb, S, html, icon, toast, on, q, all, empty, flatLabel, fmtDT, confirmSheet, downloadCsv } from './core.js';
-import { chart, drawCharts, chips } from './charts.js';
+import { chart, drawCharts, chips, details, chosen } from './charts.js?v=2';
 import { CHOICE, NOC, VENDOR, PAYMENT } from './solar-list.js';
 
 const LINK = new URL('solar.html', location.href).href;
@@ -33,7 +33,7 @@ export async function solar(el) {
     && (!text || `${r.name} ${r.phone} ${r.vendor_name || ''} ${flatLabel(r.flats)}`.toLowerCase().includes(text)));
 
   el.innerHTML = html`<div class="page-head"><h2>Rooftop solar</h2><button class="btn ghost small" data-act="csv">Export</button></div>
-    <div class="stats"><div class="stat"><b id="n-yes"></b><span>Opting in</span></div><div class="stat"><b id="n-noc"></b><span>NOCs given</span></div><div class="stat"><b id="n-left"></b><span>Yet to reply</span></div></div>
+    <div class="stats"><button class="stat" data-act="only" data-d="choice" data-k="yes"><b id="n-yes"></b><span>Opting in</span></button><button class="stat" data-act="only" data-d="noc" data-k="given"><b id="n-noc"></b><span>NOCs given</span></button><button class="stat" data-act="left"><b id="n-left"></b><span>Yet to reply</span></button></div>
     <div class="vpicked" id="picked" aria-live="polite"></div>
     ${chart(dims, 'choice')}${chart(dims, 'noc')}${chart(dims, 'tower')}${chart(dims, 'vendor')}
     <div class="card" id="roof"></div>
@@ -49,9 +49,15 @@ export async function solar(el) {
   const line = (r) => [r.kw ? `${r.kw} kW` : 'Capacity not sure', r.vendor === 'own' ? `Own vendor: ${r.vendor_name}${r.vendor_phone ? ` (${r.vendor_phone})` : ''}` : VENDOR[r.vendor], PAYMENT[r.payment]].join(' · ');
   const eb = (r) => [r.eb_number && `EB ${r.eb_number}`, r.eb_name, r.eb_units != null && `${r.eb_units} units`, r.load_kw && `${r.load_kw} kW load`, r.phase && `${r.phase === 1 ? 'single' : 'three'} phase`].filter(Boolean).join(' · ') || 'EB details not given';
 
+  const notReplied = () => { const replied = new Set(rows.map((r) => r.flat_id)); return S.flats.filter((f) => !replied.has(f.id)); };
+  const leftList = () => { const left = notReplied(); return html`${blocks.map((b) => {
+    const doors = left.filter((f) => f.tower === b).map((f) => f.number);
+    return doors.length ? html`<p><b>Block ${b}</b> (${doors.length})<br><span class="sub">${doors.join(', ')}</span></p>` : '';
+  })}`; };
+
   // whole-community figures, so these don't change with the filters
   const totals = () => {
-    const replied = new Set(rows.map((r) => r.flat_id)), left = S.flats.filter((f) => !replied.has(f.id));
+    const left = notReplied();
     el.querySelector('#n-yes').textContent = rows.filter((r) => r.choice === 'yes').length;
     el.querySelector('#n-noc').textContent = rows.filter((r) => r.noc === 'given').length;
     el.querySelector('#n-left').textContent = left.length;
@@ -59,19 +65,11 @@ export async function solar(el) {
       ${blocks.map((b) => {
         const yes = rows.filter((r) => r.flats.tower === b && r.choice === 'yes'), homes = S.flats.filter((f) => f.tower === b).length, fits = ROOF[homes] / SQFT_PER_KW;
         const kw = yes.reduce((n, r) => n + (r.kw || 0), 0), vendors = new Set(yes.map((r) => (r.vendor === 'own' ? r.vendor_name.toLowerCase() : 'association'))).size;
-        return html`<tr><td>${b}</td><td>${yes.length} of ${homes}</td><td>${kw}${kw > fits ? html` <b class="bad-text">over</b>` : ''}</td><td>${fits ? `${fits} kW` : 'not set'}</td><td>${vendors > 1 ? html`<b>${vendors}</b>` : vendors}</td></tr>`;
+        return html`<tr><td><button class="btn small" data-act="block" data-k="${b}" aria-label="Homes opting in, Block ${b}">${b}</button></td><td>${yes.length} of ${homes}</td><td>${kw}${kw > fits ? html` <b class="bad-text">over</b>` : ''}</td><td>${fits ? `${fits} kW` : 'not set'}</td><td>${vendors > 1 ? html`<b>${vendors}</b>` : vendors}</td></tr>`;
       })}</tbody></table><p class="sub">At about 100 sqft per kW, before leaving space for tanks and walkways. Homes not sure of their capacity are not counted in kW.</p>`;
-    el.querySelector('#left').innerHTML = html`<summary><b>Homes yet to reply (${left.length})</b></summary>${blocks.map((b) => {
-      const doors = left.filter((f) => f.tower === b).map((f) => f.number);
-      return doors.length ? html`<p><b>Block ${b}</b> (${doors.length})<br><span class="sub">${doors.join(', ')}</span></p>` : '';
-    })}`;
+    el.querySelector('#left').innerHTML = html`<summary><b>Homes yet to reply (${left.length})</b></summary>${leftList()}`;
   };
-  const draw = () => {
-    const shown = passing();
-    el.querySelector('#sn').textContent = shown.length;
-    drawCharts(el, dims, pick, passing);
-    picked.innerHTML = chips(dims, pick, 'Tap any bar to filter the charts and the list.');
-    el.querySelector('#srows').innerHTML = html`${shown.length ? shown.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
+  const listOf = (list) => html`${list.length ? list.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
         <div class="title">${flatLabel(r.flats)} <span class="muted">· ${r.name}</span></div>
         <div class="sub"><b>${CHOICE[r.choice]}</b> · ${NOC[r.noc]}</div>
         ${r.concern ? html`<div class="sub">Concern: ${r.concern}</div>` : ''}
@@ -80,14 +78,27 @@ export async function solar(el) {
         ${differs(r) ? html`<div class="sub bad-text">Phone differs from the owner's in the KYR register</div>` : ''}</div>
       <a class="btn small" href="tel:${r.phone}" aria-label="Call ${r.name}">${icon('phone')}Call</a>
       <button class="btn danger-ghost small" data-act="del" data-id="${r.flat_id}" aria-label="Remove the answer of ${flatLabel(r.flats)}">${icon('trash')}</button></div>`) : empty('users', rows.length ? 'No replies match' : 'No replies yet. Share the link to start.')}
-      ${shown.length > 200 ? html`<p class="sub center">Showing 200 of ${shown.length}. Filter to narrow, or export.</p>` : ''}`;
+      ${list.length > 200 ? html`<p class="sub center">Showing 200 of ${list.length}. Filter to narrow, or export.</p>` : ''}`;
+  const draw = () => {
+    const shown = passing();
+    el.querySelector('#sn').textContent = shown.length;
+    drawCharts(el, dims, pick, passing);
+    picked.innerHTML = chips(dims, pick, 'Tap any number or bar to see those homes.');
+    el.querySelector('#srows').innerHTML = listOf(shown);
   };
   el.querySelector('#sq').oninput = (e) => { text = e.target.value.trim().toLowerCase(); draw(); };
   totals(); draw();
 
   const safe = (t) => (t || '').replace(/^[=+\-@]/, "'$&"); // typed by the public: a leading quote stops Excel running it as a formula
-  on(el, {
-    pick: ({ d, k }) => { pick[d] = pick[d] === k ? '' : k; draw(); },
+  const show = () => { const list = passing(); details(chosen(dims, pick, 'All replies'), html`<p class="muted">${list.length} ${list.length === 1 ? 'home' : 'homes'}</p>${list.length ? html`<button class="btn small" data-act="csv">Export this list</button>` : ''}<div class="card list" style="margin-top:10px">${listOf(list)}</div>`, acts); };
+  const reset = () => { Object.keys(pick).forEach((d) => { pick[d] = ''; }); text = el.querySelector('#sq').value = ''; };
+  const acts = {
+    pick: ({ d, k }) => { pick[d] = k; draw(); show(); },
+    // these numbers ignore the filters, so their list does too
+    only: (b) => { reset(); acts.pick(b); },
+    block: ({ k }) => { reset(); pick.tower = k; acts.pick({ d: 'choice', k: 'yes' }); },
+    drop: ({ d }) => { pick[d] = ''; draw(); },
+    left: () => details('Homes yet to reply', leftList(), acts),
     clear: () => { Object.keys(pick).forEach((d) => { pick[d] = ''; }); draw(); },
     copy: async () => { try { await navigator.clipboard.writeText(LINK); toast('Link copied', 'ok'); } catch { toast('Press and hold the link to copy it', 'bad'); } },
     csv: () => downloadCsv('solar.csv', [['Block', 'Door', 'Owner', 'Phone', 'Solar', 'NOC', 'Concern', 'Capacity kW', 'Vendor', 'Vendor name', 'Vendor phone', 'Payment', 'EB number', 'EB name', 'Units per bill', 'Sanctioned load kW', 'Phase', 'Phone differs from KYR', 'Updated'],
@@ -95,9 +106,11 @@ export async function solar(el) {
         r.eb_number ? `'${r.eb_number}` : '', safe(r.eb_name), r.eb_units ?? '', r.load_kw ?? '', r.phase ?? '', differs(r) ? 'Yes' : '', fmtDT(r.updated_at)])]),
     del: async ({ id }) => {
       const r = rows.find((x) => x.flat_id === Number(id));
-      if (!await confirmSheet('Remove this answer?', `${flatLabel(r.flats)} (${r.name}) will be asked to answer again. This cannot be undone.`, 'Remove', 'danger')) return;
+      if (!await confirmSheet('Remove this answer?', `${flatLabel(r.flats)} (${r.name}) will be asked to answer again. This cannot be undone.`, 'Remove', 'danger')) return false;
       await q(sb.from('solar_optins').delete().eq('flat_id', r.flat_id));
       toast('Answer removed', 'ok'); rows.splice(rows.indexOf(r), 1); totals(); draw();
+      return true;
     },
-  });
+  };
+  on(el, acts);
 }

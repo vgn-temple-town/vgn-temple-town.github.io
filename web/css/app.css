@@ -262,3 +262,4 @@ details.card summary { cursor: pointer; padding: 4px 0 8px; } details.card[open]
 @media (hover: hover) { .vbars button:hover i, .vcols button:hover i { filter: brightness(1.15); } .vbars .faded:hover, .vcols .faded:hover, .vgame .faded:hover { opacity: .7; } }
 .vpicked { position: sticky; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px; margin: 0 -14px 8px; padding: 6px 18px; background: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .vbars *, .vcols *, .vgame * { transition: none !important; } }
+button.stat { font: inherit; color: inherit; text-align: left; cursor: pointer; }

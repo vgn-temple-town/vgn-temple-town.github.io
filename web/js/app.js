@@ -8,8 +8,8 @@ import { attendance } from './attendance.js';
 import { invoices } from './accounts.js';
 import { ledger, contracts, dueItems, localDate } from './ledger.js';
 import { kyr } from './kyr.js';
-import { sports } from './sports.js';
-import { solar } from './solar.js';
+import { sports } from './sports.js?v=2';
+import { solar } from './solar.js?v=2';
 
 const app = document.getElementById('app');
 const routes = {
