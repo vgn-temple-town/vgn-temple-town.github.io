@@ -1,6 +1,6 @@
 // Public sports enrolment page (sports.html). No sign-in; entries go in through sports_enroll() and can't be read back here.
 import { sb, html, raw, q, onSubmit, toast } from './core.js';
-import { SPORTS } from './sports-list.js';
+import { SPORTS, AGES, groupOf } from './sports-list.js';
 
 const view = document.getElementById('view');
 const ART = {
@@ -16,10 +16,10 @@ const art = (s) => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 function form(keep = {}) {
   view.innerHTML = html`<form class="card stack">
     <fieldset><legend>Category</legend><div class="seg">${Object.keys(SPORTS).map((c) => html`<label><input type="radio" name="category" value="${c}" required><span>${c}</span></label>`)}</div>
-      <p class="sub">Kids and Girls: ages 3 to 17. Men and Women: 18 and above.</p></fieldset>
+      <p class="sub">Kids and Girls play in two groups by age: 5 to 8 and 9 to 13. Ages 14 and above: choose Men or Women.</p></fieldset>
     <fieldset id="games" hidden><legend>Games (pick one or more)</legend><div class="games"></div></fieldset>
     <label class="field"><span>Player's name</span><input name="name" required minlength="2" maxlength="60" autocomplete="name"></label>
-    <label class="field"><span>Age</span><input name="age" type="number" inputmode="numeric" required min="3" max="100"></label>
+    <label class="field"><span>Age</span><input name="age" type="number" inputmode="numeric" required min="5" max="100"></label>
     <div class="grid2"><label class="field"><span>Block</span><select name="block" required><option value="">Select</option>${[...'ABCDEFGHIJKL'].map((b) => html`<option ${b === keep.block ? 'selected' : ''}>${b}</option>`)}</select></label>
       <label class="field"><span>Door number</span><input name="door" inputmode="numeric" required pattern="[1-4][0-9]{2}" maxlength="3" title="3 digits, like 204" placeholder="204" value="${keep.door || ''}"></label></div>
     <label class="field"><span>Phone number (a parent's, for children)</span><input name="phone" type="tel" inputmode="tel" required pattern="[0-9+ \\-]{10,16}" title="10-digit mobile number" autocomplete="tel" value="${keep.phone || ''}"></label>
@@ -29,8 +29,8 @@ function form(keep = {}) {
   const f = view.querySelector('form'), games = f.querySelector('#games'), age = f.elements.age;
   f.addEventListener('change', (e) => {
     if (e.target.name !== 'category') return;
-    const c = e.target.value, child = c === 'Kids' || c === 'Girls';
-    [age.min, age.max] = child ? [3, 17] : [18, 100];
+    const c = e.target.value;
+    [age.min, age.max] = AGES[c];
     games.hidden = false;
     games.querySelector('.games').innerHTML = html`${SPORTS[c].map((s) => html`<label><input type="checkbox" name="sport" value="${s}"><span>${art(s)}${s}</span></label>`)}`;
   });
@@ -45,7 +45,7 @@ function form(keep = {}) {
 function done(v, added, already) {
   view.innerHTML = html`<div class="card stack" role="status" tabindex="-1">
     <h2>${added.length ? `${v.name.trim()} is enrolled` : `${v.name.trim()} was already enrolled`}</h2>
-    <div>${added.length ? html`<p><b>${v.category}:</b> ${added.join(', ')}</p>` : ''}
+    <div>${added.length ? html`<p><b>${groupOf(v.category, Number(v.age))}:</b> ${added.join(', ')}</p>` : ''}
       ${already.length ? html`<p class="muted">Already entered earlier: ${already.join(', ')}</p>` : ''}
       <p class="muted">Block ${v.block}, door ${v.door}. To change or cancel an entry, contact the committee.</p></div>
     <button class="btn primary big">Enrol another family member</button></div>`;

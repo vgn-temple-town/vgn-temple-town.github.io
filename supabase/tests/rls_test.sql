@@ -382,8 +382,10 @@ begin
   perform set_config('role', 'anon', true);
   assert sports_enroll('Kids', '{Chess,Carrom}', ' Anu  R ', 9, 'a', '101', '+91 98400 00001') = '{Chess,Carrom}', 'public can enrol';
   assert sports_enroll('Kids', '{Chess,Cricket}', 'anu r', 9, 'A', '101', '09840000001') = '{Cricket}', 'same entry is not added twice';
-  assert pg_temp.fails($q$select sports_enroll('Kids', '{Chess}', 'Old', 18, 'A', '101', '9840000001')$q$), 'adult cannot enter Kids';
-  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Young', 17, 'A', '101', '9840000001')$q$), 'child cannot enter Men';
+  assert pg_temp.fails($q$select sports_enroll('Kids', '{Chess}', 'Old', 14, 'A', '101', '9840000001')$q$), 'above 13 cannot enter Kids';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Young', 13, 'A', '101', '9840000001')$q$), '13 and under cannot enter Men';
+  assert pg_temp.fails($q$select sports_enroll('Girls', '{Chess}', 'Tiny', 4, 'A', '101', '9840000001')$q$), 'under 5 cannot enter';
+  assert pg_temp.fails($q$select sports_enroll('Girls', '{Cricket}', 'Girl', 9, 'A', '101', '9840000001')$q$), 'no cricket for Girls';
   assert pg_temp.fails($q$select sports_enroll('Men', '{Tennikoit}', 'Man', 30, 'A', '101', '9840000001')$q$), 'game must belong to category';
   assert pg_temp.fails($q$select sports_enroll('Men', '{}', 'Man', 30, 'A', '101', '9840000001')$q$), 'a game is required';
   assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', null, 'A', '101', '9840000001')$q$), 'age is required';
