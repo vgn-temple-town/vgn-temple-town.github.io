@@ -1,0 +1,62 @@
+// Sports 2027 dashboard for Admin/EC. Residents enrol on the public page sports.html.
+import { sb, S, html, icon, toast, on, q, all, empty, flatLabel, fmtDT, confirmSheet, downloadCsv } from './core.js';
+import { SPORTS, ALL_SPORTS } from './sports-list.js';
+
+const LINK = new URL('sports.html', location.href).href;
+
+export async function sports(el) {
+  if (!['admin', 'committee'].includes(S.me.role)) {
+    el.innerHTML = html`<div class="card stack"><h2>Sports 2027</h2><p class="muted">Enrol yourself and your family. Prizes on 26 January.</p><a class="btn primary big" href="sports.html">Enrol now</a></div>`;
+    return;
+  }
+  const rows = await all(() => sb.from('sports_entries').select('*, flats(tower, number)').order('id', { ascending: false }));
+  const cats = Object.keys(SPORTS), blocks = [...new Set(S.flats.map((f) => f.tower))];
+  const count = (c, s) => rows.filter((r) => (!c || r.category === c) && (!s || r.sport === s)).length;
+  const players = new Set(rows.map((r) => `${r.flat_id}|${r.name.toLowerCase()}`)).size;
+
+  el.innerHTML = html`<div class="page-head"><h2>Sports 2027</h2><button class="btn ghost small" data-act="csv">Export</button></div>
+    <div class="stats"><div class="stat"><b>${players}</b><span>Players</span></div><div class="stat"><b>${rows.length}</b><span>Entries</span></div>
+      <div class="stat"><b>${new Set(rows.map((r) => r.flat_id)).size}</b><span>Homes</span></div></div>
+    <div class="card"><b>Enrolment link</b><p class="sub" style="overflow-wrap:anywhere">${LINK}</p>
+      <div class="row-btns"><button class="btn" data-act="copy">Copy link</button><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Temple Town Sports 2027: enrol here. Prizes on 26 January.\n${LINK}`)}">${icon('share')}WhatsApp</a></div></div>
+    <div class="card"><b>Entries by game</b><table class="tbl"><thead><tr><th>Game</th>${cats.map((c) => html`<th>${c}</th>`)}<th>All</th></tr></thead>
+      <tbody>${ALL_SPORTS.map((s) => html`<tr><td>${s}</td>${cats.map((c) => html`<td>${SPORTS[c].includes(s) ? count(c, s) : '–'}</td>`)}<td><b>${count('', s)}</b></td></tr>`)}</tbody>
+      <tfoot><tr><th>All</th>${cats.map((c) => html`<th>${count(c)}</th>`)}<th>${rows.length}</th></tr></tfoot></table></div>
+    <div class="card stack"><div class="grid2"><select id="sc" aria-label="Category"><option value="">All categories</option>${cats.map((c) => html`<option>${c}</option>`)}</select>
+      <select id="ss" aria-label="Game"><option value="">All games</option>${ALL_SPORTS.map((s) => html`<option>${s}</option>`)}</select></div>
+      <div class="grid2"><select id="sb" aria-label="Block"><option value="">All blocks</option>${blocks.map((b) => html`<option>${b}</option>`)}</select>
+      <input id="sq" type="search" aria-label="Search" placeholder="Name, phone, door"></div></div>
+    <h3 class="section">Players <span class="count" id="sn"></span></h3><div class="card list" id="srows"></div>`;
+
+  const val = (id) => el.querySelector(id).value;
+  const filtered = () => {
+    const c = val('#sc'), s = val('#ss'), b = val('#sb'), t = val('#sq').trim().toLowerCase();
+    return rows.filter((r) => (!c || r.category === c) && (!s || r.sport === s) && (!b || r.flats.tower === b)
+      && (!t || `${r.name} ${r.phone} ${flatLabel(r.flats)}`.toLowerCase().includes(t)));
+  };
+  const draw = () => {
+    const shown = filtered();
+    el.querySelector('#sn').textContent = shown.length;
+    el.querySelector('#srows').innerHTML = html`${shown.length ? shown.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
+        <div class="title">${r.name}, ${r.age} <span class="muted">· ${flatLabel(r.flats)}</span></div>
+        <div class="sub">${r.category} ${r.sport} · ${fmtDT(r.created_at)}</div></div>
+      <a class="btn small" href="tel:${r.phone}" aria-label="Call ${r.name}">${icon('phone')}${r.phone}</a>
+      <button class="btn danger-ghost small" data-act="del" data-id="${r.id}" aria-label="Remove ${r.name} from ${r.sport}">${icon('trash')}</button></div>`) : empty('users', rows.length ? 'No entries match' : 'No entries yet. Share the link to start.')}
+      ${shown.length > 200 ? html`<p class="sub center">Showing 200 of ${shown.length}. Filter to narrow, or export.</p>` : ''}`;
+  };
+  ['#sc', '#ss', '#sb', '#sq'].forEach((id) => { el.querySelector(id).oninput = draw; });
+  draw();
+
+  on(el, {
+    copy: async () => { try { await navigator.clipboard.writeText(LINK); toast('Link copied', 'ok'); } catch { toast('Press and hold the link to copy it', 'bad'); } },
+    csv: () => downloadCsv('sports-2027.csv', [['Category', 'Game', 'Name', 'Age', 'Block', 'Door', 'Phone', 'Enrolled'],
+      // names come from a public form: a leading quote stops Excel running them as formulas
+      ...filtered().map((r) => [r.category, r.sport, r.name.replace(/^[=+\-@]/, "'$&"), r.age, r.flats.tower, r.flats.number, r.phone, fmtDT(r.created_at)])]),
+    del: async ({ id }) => {
+      const r = rows.find((x) => x.id === Number(id));
+      if (!await confirmSheet('Remove entry?', `${r.name} (${flatLabel(r.flats)}) will be removed from ${r.category} ${r.sport}.`, 'Remove', 'danger')) return;
+      await q(sb.from('sports_entries').delete().eq('id', r.id));
+      toast('Entry removed', 'ok'); sports(el);
+    },
+  });
+}

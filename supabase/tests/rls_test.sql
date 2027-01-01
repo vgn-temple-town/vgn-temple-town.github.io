@@ -375,4 +375,38 @@ begin
   raise notice 'ALL KYR CHECKS PASSED';
 end $$;
 
+-- sports: the public can only enrol; only Admin/EC read or remove
+do $$
+begin
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+  assert sports_enroll('Kids', '{Chess,Carrom}', ' Anu  R ', 9, 'a', '101', '+91 98400 00001') = '{Chess,Carrom}', 'public can enrol';
+  assert sports_enroll('Kids', '{Chess,Cricket}', 'anu r', 9, 'A', '101', '09840000001') = '{Cricket}', 'same entry is not added twice';
+  assert pg_temp.fails($q$select sports_enroll('Kids', '{Chess}', 'Old', 18, 'A', '101', '9840000001')$q$), 'adult cannot enter Kids';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Young', 17, 'A', '101', '9840000001')$q$), 'child cannot enter Men';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Tennikoit}', 'Man', 30, 'A', '101', '9840000001')$q$), 'game must belong to category';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{}', 'Man', 30, 'A', '101', '9840000001')$q$), 'a game is required';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', null, 'A', '101', '9840000001')$q$), 'age is required';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', 30, 'Z', '999', '9840000001')$q$), 'door must exist';
+  assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', 30, 'A', '101', '12345')$q$), 'phone must be valid';
+  assert pg_temp.fails('select * from sports_entries'), 'public cannot read entries';
+  assert pg_temp.fails($q$insert into sports_entries (category, sport, name, age, flat_id, phone) values ('Men', 'Chess', 'Man', 30, 1, '9840000001')$q$), 'public cannot write the table';
+  assert pg_temp.fails($q$select count(sports_enroll('Men', '{Chess}', 'Man ' || n, 30, 'A', '101', '9840000001')) from generate_series(1, 40) n$q$), 'one door is capped';
+  perform pg_temp.as_root();
+  assert (select count(*) from sports_entries where lower(name) = 'anu r' and phone = '9840000001') = 3, 'name and phone tidied';
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-000000000001');
+  assert (select count(*) from sports_entries) = 0, 'resident cannot read entries';
+  delete from sports_entries;
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+  assert (select count(*) from sports_entries) = 0, 'guard cannot read entries';
+  perform pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+  assert (select count(*) from sports_entries) = 3, 'admin reads entries';
+  assert pg_temp.fails('update sports_entries set age = 5'), 'nobody edits what a resident entered';
+  delete from sports_entries where sport = 'Cricket';
+  assert (select count(*) from sports_entries) = 2, 'admin removes an entry';
+  perform pg_temp.as_root();
+  raise notice 'ALL SPORTS CHECKS PASSED';
+end $$;
+
 rollback;

@@ -5,6 +5,7 @@ export function more(el) {
   const items = [
     ['notices', 'megaphone', 'Notices', 'Announcements from the committee'],
     ...(!['guard', 'staff'].includes(S.me.role) ? [['complaints', 'wrench', 'Complaints', 'Raise and track issues']] : []),
+    ['sports', 'ticket', 'Sports 2027', ['admin', 'committee'].includes(S.me.role) ? 'Entries, counts and the enrolment link' : 'Enrol for the New Year games'],
     ['directory', 'users', 'Directory', 'Find neighbours and staff'],
     ...(['admin', 'committee', 'guard', 'staff'].includes(S.me.role) ? [['attendance', 'clock', 'Staff attendance', 'Check in, on duty now, timesheets']] : []),
     ...(['admin', 'committee'].includes(S.me.role) ? [['kyr', 'list', 'Residents register (KYR)', 'Every flat: occupant, owner, contacts, KYR status']]

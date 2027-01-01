@@ -8,13 +8,14 @@ import { attendance } from './attendance.js';
 import { invoices } from './accounts.js';
 import { ledger, contracts, dueItems, localDate } from './ledger.js';
 import { kyr } from './kyr.js';
+import { sports } from './sports.js';
 
 const app = document.getElementById('app');
 const routes = {
   home: R.home, passes: R.passes, vehicles: R.vehicles, bills: R.bills,
   gate: G.gate, inside: G.inside, log: G.log,
   notices: C.notices, complaints: C.complaints, directory: C.directory, profile: C.profile, more: C.more,
-  admin, attendance, invoices, ledger, contracts, kyr,
+  admin, attendance, invoices, ledger, contracts, kyr, sports,
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

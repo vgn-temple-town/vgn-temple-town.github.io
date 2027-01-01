@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4338ca">
+  <meta name="description" content="Enrol for the Temple Town New Year 2027 sports: cricket, badminton, chess, carrom and tennikoit.">
+  <meta property="og:title" content="Temple Town Sports 2027">
+  <meta property="og:description" content="Pick your category and games. Prizes on 26 January.">
+  <meta property="og:image" content="https://vgn-temple-town.github.io/icons/icon-512.png">
+  <title>Temple Town Sports 2027</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .sp-head { color: #fff; background: linear-gradient(135deg, #4338ca, #6d28d9); padding: 32px 18px 64px; }
+    .sp-head > div { max-width: 652px; margin: 0 auto; }
+    .sp-head h1 { font-size: clamp(2rem, 9vw, 2.9rem); line-height: 1.05; margin: 0 0 10px; }
+    .sp-head p { margin: 0; }
+    main { margin-top: -48px; padding-bottom: 40px; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
+    .games { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .games input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; }
+    .games span { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 14px; font-weight: 650; cursor: pointer; }
+    .games svg { width: 30px; height: 30px; flex: none; color: var(--muted); }
+    .games input:checked + span { border-color: var(--brand); background: var(--soft); }
+    .games input:checked + span svg { color: var(--brand); }
+    .games input:focus-visible + span { outline: 3px solid var(--brand); outline-offset: 2px; }
+    .seg span { padding: 12px 2px; }
+  </style>
+</head>
+<body>
+  <header class="sp-head"><div><h1>Temple Town Sports 2027</h1><p>January weekends. Prize distribution on 26 January.</p></div></header>
+  <main id="view"></main>
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="js/sports-enrol.js"></script>
+</body>
+</html>
