@@ -48,10 +48,15 @@ function done(v, added, already) {
     <div>${added.length ? html`<p><b>${groupOf(v.category, Number(v.age))}:</b> ${added.join(', ')}</p>` : ''}
       ${already.length ? html`<p class="muted">Already entered earlier: ${already.join(', ')}</p>` : ''}
       <p class="muted">Block ${v.block}, door ${v.door}. To change or cancel an entry, contact the committee.</p></div>
-    <button class="btn primary big">Enrol another family member</button></div>`;
+    <div id="wa"></div><button class="btn primary big" id="more">Enrol another family member</button></div>`;
   view.firstElementChild.focus();
   window.scrollTo(0, 0);
-  view.querySelector('button').onclick = () => { form(v); window.scrollTo(0, 0); };
+  // optional extra: if this fails, the enrolment above is still saved
+  const wa = view.querySelector('#wa');
+  sb.rpc('sports_whatsapp').then(({ data }) => {
+    if (data) wa.innerHTML = html`<a class="btn ok big" href="${data}" target="_blank" rel="noopener">Join the WhatsApp group</a><p class="sub center">For match timings and results.</p>`;
+  });
+  view.querySelector('#more').onclick = () => { form(v); window.scrollTo(0, 0); };
 }
 
 form();

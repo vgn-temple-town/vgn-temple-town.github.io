@@ -392,6 +392,9 @@ begin
   assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', 30, 'Z', '999', '9840000001')$q$), 'door must exist';
   assert pg_temp.fails($q$select sports_enroll('Men', '{Chess}', 'Man', 30, 'A', '101', '12345')$q$), 'phone must be valid';
   assert pg_temp.fails('select * from sports_entries'), 'public cannot read entries';
+  assert sports_whatsapp() is null, 'public can ask for the invite link';
+  update settings set sports_whatsapp = 'https://chat.whatsapp.com/Hack';
+  assert sports_whatsapp() is null, 'public cannot set the invite link';
   assert pg_temp.fails($q$insert into sports_entries (category, sport, name, age, flat_id, phone) values ('Men', 'Chess', 'Man', 30, 1, '9840000001')$q$), 'public cannot write the table';
   assert pg_temp.fails($q$select count(sports_enroll('Men', '{Chess}', 'Man ' || n, 30, 'A', '101', '9840000001')) from generate_series(1, 40) n$q$), 'one door is capped';
   perform pg_temp.as_root();

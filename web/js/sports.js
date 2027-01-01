@@ -1,5 +1,5 @@
 // Sports 2027 dashboard for Admin/EC. Residents enrol on the public page sports.html.
-import { sb, S, html, icon, toast, on, q, all, empty, flatLabel, fmtDT, confirmSheet, downloadCsv } from './core.js';
+import { sb, S, html, icon, toast, on, q, all, empty, onSubmit, flatLabel, fmtDT, confirmSheet, downloadCsv } from './core.js';
 import { SPORTS, ALL_SPORTS, GROUPS, groupOf } from './sports-list.js';
 
 const LINK = new URL('sports.html', location.href).href;
@@ -25,6 +25,8 @@ export async function sports(el) {
       <div class="stat"><b>${new Set(rows.map((r) => r.flat_id)).size}</b><span>Homes</span></div></div>
     <div class="card"><b>Enrolment link</b><p class="sub" style="overflow-wrap:anywhere">${LINK}</p>
       <div class="row-btns"><button class="btn" data-act="copy">Copy link</button><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Temple Town Sports 2027: enrol here. Prizes on 26 January.\n${LINK}`)}">${icon('share')}WhatsApp</a></div></div>
+    ${S.me.role === 'admin' ? html`<form class="card stack" id="wa"><label class="field"><span>WhatsApp group invite link (residents see a Join button after enrolling)</span>
+      <input name="link" type="url" placeholder="https://chat.whatsapp.com/..." value="${S.settings.sports_whatsapp || ''}"></label><button class="btn" type="submit">Save link</button></form>` : ''}
     ${table('Kids and Girls', GROUPS.slice(0, 4))}${table('Men and Women', GROUPS.slice(4))}
     <div class="card stack"><div class="grid2"><select id="sc" aria-label="Category"><option value="">All categories</option>${GROUPS.map((c) => html`<option>${c}</option>`)}</select>
       <select id="ss" aria-label="Game"><option value="">All games</option>${ALL_SPORTS.map((s) => html`<option>${s}</option>`)}</select></div>
@@ -50,6 +52,15 @@ export async function sports(el) {
   };
   ['#sc', '#ss', '#sb', '#sq'].forEach((id) => { el.querySelector(id).oninput = draw; });
   draw();
+
+  const wa = el.querySelector('#wa');
+  if (wa) onSubmit(wa, async ({ link }) => {
+    const url = link.trim().split(/[?#]/)[0].replace(/\/$/, '') || null; // WhatsApp adds ?mode=... when sharing
+    if (url && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(url)) return toast('Paste the invite link that starts with https://chat.whatsapp.com/', 'bad');
+    await q(sb.from('settings').update({ sports_whatsapp: url }).eq('id', S.settings.id));
+    S.settings.sports_whatsapp = url;
+    toast(url ? 'Link saved. Residents will see the Join button' : 'Join button removed', 'ok');
+  });
 
   on(el, {
     copy: async () => { try { await navigator.clipboard.writeText(LINK); toast('Link copied', 'ok'); } catch { toast('Press and hold the link to copy it', 'bad'); } },
