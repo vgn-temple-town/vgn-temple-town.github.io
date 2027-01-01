@@ -424,6 +424,7 @@ begin
   perform set_config('role', 'anon', true);
   assert solar_submit(base) = 'saved', 'public can answer';
   assert solar_submit(yes || '{"phone":"+91 98400 00001","eb_number":"09-123-456-789","phase":"3"}') = 'updated', 'same phone can change the answer';
+  assert solar_submit(yes || '{"kw":"5"}') = 'updated', '5 kW is offered';
   assert solar_submit(yes || '{"eb_number":"","kw":""}') = 'updated', 'same phone again, EB left blank';
   assert pg_temp.fails(format('select solar_submit(%L)', base || '{"phone":"9840000002"}')), 'another phone cannot change it';
   assert pg_temp.fails(format('select solar_submit(%L)', base || '{"door":"999"}')), 'door must exist';

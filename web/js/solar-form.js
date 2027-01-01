@@ -15,7 +15,7 @@ function form() {
     <fieldset><legend>Are you opting for solar panels?</legend>${opts('choice', { yes: 'Yes, I am opting in', maybe: 'I need more details first', no: 'No, I am not opting in' })}</fieldset>
 
     <fieldset id="yes" class="stack" hidden disabled>
-      <fieldset><legend>Capacity you want</legend>${opts('kw', { 1: '1 kW', 2: '2 kW', 3: '3 kW', '': 'Not sure' }, 'three')}
+      <fieldset><legend>Capacity you want</legend>${opts('kw', { 1: '1 kW', 2: '2 kW', 3: '3 kW', 5: '5 kW', '': 'Not sure' }, 'three')}
         <p class="sub">The roof is shared by the whole block. If every home opts in, there is space for roughly 2 kW each.</p></fieldset>
       <fieldset><legend>Vendor</legend>${opts('vendor', { association: 'Vendor approved by the association', own: 'My own vendor' })}</fieldset>
       <fieldset id="own" class="stack" hidden disabled><label class="field"><span>Your vendor's name</span><input name="vendor_name" required maxlength="80"></label>
