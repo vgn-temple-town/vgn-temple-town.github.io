@@ -32,13 +32,14 @@ export async function sports(el) {
 
   const chart = (d) => { const { title, keys, cols, axis } = dims[d]; return html`<div class="card"><h3>${title}</h3><div class="${cols ? 'vcols' : 'vbars'}" role="group" aria-label="${title}">
     ${keys.map((k) => html`<button data-act="pick" data-d="${d}" data-k="${k}">${cols ? html`<b></b><i></i><span>${axis ? axis(k) : k}</span>` : html`<span>${k}</span><i></i><b></b>`}</button>`)}</div></div>`; };
-  const heat = html`<div class="card"><h3>Games by category</h3><div class="vheat"><span></span>${GROUPS.map((g) => html`<span>${g}</span>`)}
-    ${ALL_SPORTS.map((s) => html`<span class="name">${s}</span>${GROUPS.map((g) => SPORTS[g.split(' ')[0]].includes(s) ? html`<button data-act="cell" data-s="${s}" data-g="${g}"></button>` : html`<span aria-label="Not played">–</span>`)}`)}</div></div>`;
+  const game = (s) => html`<div class="card vgame"><button class="vmodel" data-act="pick" data-d="sport" data-k="${s}"><canvas data-model="${s}"></canvas><span>${s}</span><b></b></button>
+    <p class="sub" data-info="${s}"></p>
+    ${GROUPS.filter((g) => SPORTS[g.split(' ')[0]].includes(s)).map((g) => html`<button class="vrow" data-act="cell" data-s="${s}" data-g="${g}"><span>${g}</span><b></b></button>`)}</div>`;
 
   el.innerHTML = html`<div class="page-head"><h2>Sports 2027</h2><button class="btn ghost small" data-act="csv">Export</button></div>
     <div class="stats"><div class="stat"><b id="np"></b><span>Players</span></div><div class="stat"><b id="ne"></b><span>Entries</span></div><div class="stat"><b id="nh"></b><span>Homes</span></div></div>
     <div class="vpicked" id="picked" aria-live="polite"></div>
-    <div class="vgrid2">${chart('sport')}${chart('group')}</div>${heat}${chart('tower')}${chart('day')}
+    <div class="vgames">${ALL_SPORTS.map(game)}</div>${chart('group')}${chart('tower')}${chart('day')}
     <h3 class="section">Players <span class="count" id="sn"></span></h3>
     <input id="sq" type="search" aria-label="Search" placeholder="Name, phone, door"><div class="card list" id="srows" style="margin-top:10px"></div>
     <h3 class="section">Share</h3>
@@ -50,11 +51,13 @@ export async function sports(el) {
   picked.style.top = `${document.querySelector('.top').offsetHeight}px`; // stays in view under the app header
 
   // updates the same elements each time, so bars slide to their new length
+  const people = (list) => new Set(list.map((r) => `${r.flat_id}|${r.name.toLowerCase()}`)).size;
+  const homes = (list) => new Set(list.map((r) => r.flat_id)).size;
   const draw = () => {
     const shown = passing();
-    el.querySelector('#np').textContent = new Set(shown.map((r) => `${r.flat_id}|${r.name.toLowerCase()}`)).size;
+    el.querySelector('#np').textContent = people(shown);
     el.querySelector('#ne').textContent = el.querySelector('#sn').textContent = shown.length;
-    el.querySelector('#nh').textContent = new Set(shown.map((r) => r.flat_id)).size;
+    el.querySelector('#nh').textContent = homes(shown);
     for (const d of Object.keys(dims)) {
       const pool = passing(d), n = {};
       pool.forEach((r) => { const k = dims[d].of(r); n[k] = (n[k] || 0) + 1; });
@@ -74,15 +77,20 @@ export async function sports(el) {
     cells.forEach((b, i) => {
       const { s, g } = b.dataset;
       b.style.setProperty('--v', counts[i] / top);
-      b.textContent = counts[i];
+      b.querySelector('b').textContent = counts[i];
       b.title = `${s}, ${g}: ${counts[i]} entries`;
       b.setAttribute('aria-label', b.title);
       b.setAttribute('aria-pressed', pick.sport === s && pick.group === g);
       b.classList.toggle('faded', (!!pick.sport && pick.sport !== s) || (!!pick.group && pick.group !== g));
     });
+    const bySport = passing('sport');
+    el.querySelectorAll('[data-info]').forEach((p) => {
+      const list = bySport.filter((r) => r.sport === p.dataset.info), n = homes(list), ages = list.map((r) => r.age);
+      p.textContent = list.length ? `${n} ${n === 1 ? 'home' : 'homes'} · ages ${Math.min(...ages)}–${Math.max(...ages)}` : 'No entries yet';
+    });
     const on = Object.keys(dims).filter((d) => pick[d]);
     picked.innerHTML = html`${on.length ? html`${on.map((d) => html`<button class="chip-btn" data-act="pick" data-d="${d}" data-k="${pick[d]}" aria-label="Remove filter ${label(d, pick[d])}">${label(d, pick[d])} ✕</button>`)}<button class="chip-btn" data-act="clear">Clear all</button>`
-      : html`<span class="sub">Tap any bar or box to filter everything.</span>`}`;
+      : html`<span class="sub">Tap a game or any bar to filter. Drag a 3D model to turn it.</span>`}`;
     el.querySelector('#srows').innerHTML = html`${shown.length ? shown.slice(0, 200).map((r) => html`<div class="row"><div class="grow">
         <div class="title">${r.name}, ${r.age} <span class="muted">· ${flatLabel(r.flats)}</span></div>
         <div class="sub">${r.group} · ${r.sport}</div><div class="sub">${r.phone} · ${fmtDT(r.created_at)}</div></div>
@@ -92,6 +100,8 @@ export async function sports(el) {
   };
   el.querySelector('#sq').oninput = (e) => { text = e.target.value.trim().toLowerCase(); draw(); };
   draw();
+  // the numbers work without it, so a phone with no WebGL just shows no model
+  import('./sports-3d.js').then((m) => m.show3d(el)).catch((e) => console.warn('3D models not shown', e));
 
   const wa = el.querySelector('#wa');
   if (wa) onSubmit(wa, async ({ link }) => {
