@@ -1,5 +1,6 @@
 // Public rooftop solar page for owners (solar.html). No sign-in; answers go in through solar_submit() and can't be read back here.
-import { sb, html, q, onSubmit } from './core.js';
+import { sb, html, onSubmit } from './core.js';
+import { send } from './send.js';
 import { CHOICE, NOC } from './solar-list.js';
 
 const view = document.getElementById('view');
@@ -45,7 +46,8 @@ function form() {
     if (t.name === 'noc') show('#concern', t.value === 'concern');
   });
   onSubmit(f, async (v) => {
-    const result = await q(sb.rpc('solar_submit', { p: v }));
+    const result = await send(f, () => sb.rpc('solar_submit', { p: v }));
+    if (!result) return;
     view.innerHTML = html`<div class="card stack" role="status" tabindex="-1"><h2>${result === 'updated' ? 'Your answer is updated' : 'Thank you, your answer is saved'}</h2>
       <div><p><b>Block ${v.block}, door ${v.door}</b></p><p>Solar: ${CHOICE[v.choice]}<br>NOC: ${NOC[v.noc]}</p>
       ${v.noc === 'will' ? html`<p>Please hand your signed NOC to the Solar Committee.</p>` : ''}

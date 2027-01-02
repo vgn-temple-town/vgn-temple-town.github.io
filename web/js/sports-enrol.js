@@ -1,5 +1,6 @@
 // Public sports enrolment page (sports.html). No sign-in; entries go in through sports_enroll() and can't be read back here.
-import { sb, html, raw, q, onSubmit, toast } from './core.js';
+import { sb, html, raw, onSubmit, toast } from './core.js';
+import { send } from './send.js';
 import { SPORTS, AGES, groupOf } from './sports-list.js';
 
 const view = document.getElementById('view');
@@ -37,8 +38,8 @@ function form(keep = {}) {
   onSubmit(f, async (v) => {
     const sports = new FormData(f).getAll('sport');
     if (!sports.length) return toast('Please pick at least one game', 'bad');
-    const added = await q(sb.rpc('sports_enroll', { p_category: v.category, p_sports: sports, p_name: v.name, p_age: Number(v.age), p_block: v.block, p_door: v.door, p_phone: v.phone }));
-    done(v, added, sports.filter((s) => !added.includes(s)));
+    const added = await send(f, () => sb.rpc('sports_enroll', { p_category: v.category, p_sports: sports, p_name: v.name, p_age: Number(v.age), p_block: v.block, p_door: v.door, p_phone: v.phone }));
+    if (added) done(v, added, sports.filter((s) => !added.includes(s)));
   });
 }
 
